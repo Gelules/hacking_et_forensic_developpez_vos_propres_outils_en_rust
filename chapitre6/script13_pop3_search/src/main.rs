@@ -1,48 +1,58 @@
-use std::env;
-use std::io::{BufRead, BufReader, Write};
+mod pop3;
+
+use mailparse::MailHeaderMap;
+use native_tls::TlsConnector;
+use pop3::Pop3;
+use std::error::Error;
 use std::net::TcpStream;
+use std::{env, fs};
+
+fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let keywords = fs::read(&args[4]).map_err(|e| format!("{} : {e}", args[4]))?;
+    // un fichier qui n'est pas en UTF-8 est lu en Latin-1 : aucun mot n'est perdu
+    let keywords: Vec<String> = String::from_utf8(keywords)
+        .unwrap_or_else(|e| e.into_bytes().into_iter().map(char::from).collect())
+        .lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
+    let (host, port) = pop3::address(&args[1], 995);
+    let stream = TlsConnector::new()?.connect(host, TcpStream::connect((host, port))?)?;
+    let mut pop = Pop3::login(stream, &args[2], &args[3])?;
+    let (_, list) = pop.multiline("LIST")?;
+    let count = list.split_inclusive(|&b| b == b'\n').count();
+    let mut unread = 0;
+    for i in 1..=count {
+        let (_, message) = pop.multiline(&format!("RETR {i}"))?;
+        match mailparse::parse_headers(&message) {
+            Ok((headers, _)) => {
+                let subject = headers.get_first_value("Subject").unwrap_or_default();
+                let lowercase = subject.to_lowercase();
+                if keywords.iter().any(|kw| lowercase.contains(kw)) {
+                    println!("{subject}");
+                }
+            }
+            Err(e) => {
+                eprintln!("Message {i}, en-têtes illisibles : {e}");
+                unread += 1;
+            }
+        }
+    }
+    // tout est déjà lu : l'échec de QUIT, ignoré aussi par poplib, ne change rien
+    pop.command("QUIT").ok();
+    if unread > 0 {
+        return Err(format!("{unread} message(s) non vérifié(s)").into());
+    }
+    Ok(())
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        eprintln!("Usage: {} <serveur> <user> <pass> <mots_recherche.txt>", args[0]);
+        eprintln!("Usage: {} <serveur[:port]> <user> <pass> <mots_recherche.txt>", args[0]);
+        eprintln!("POP3 sur TLS, port 995 par défaut. Le certificat est vérifié, contrairement au livre :");
+        eprintln!("s'il est autosigné, donner son fichier PEM dans la variable SSL_CERT_FILE.");
         std::process::exit(1);
     }
-    let keywords: Vec<String> = std::fs::read_to_string(&args[4]).unwrap()
-        .lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-    let mut stream = TcpStream::connect(format!("{}:110", args[1])).unwrap();
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut line = String::new();
-    reader.read_line(&mut line).unwrap();
-    write!(stream, "USER {}\r\n", args[2]).unwrap();
-    line.clear(); reader.read_line(&mut line).unwrap();
-    write!(stream, "PASS {}\r\n", args[3]).unwrap();
-    line.clear(); reader.read_line(&mut line).unwrap();
-    write!(stream, "LIST\r\n").unwrap();
-    line.clear(); reader.read_line(&mut line).unwrap();
-    let mut count = 0;
-    loop {
-        line.clear(); reader.read_line(&mut line).unwrap();
-        if line.trim() == "." { break; }
-        count += 1;
+    if let Err(e) = run(&args) {
+        eprintln!("Erreur: {e}");
+        std::process::exit(1);
     }
-    for i in 1..=count {
-        write!(stream, "RETR {i}\r\n").unwrap();
-        let mut mail = String::new();
-        loop {
-            line.clear(); reader.read_line(&mut line).unwrap();
-            if line.trim() == "." { break; }
-            mail.push_str(&line);
-        }
-        for kw in &keywords {
-            if mail.to_lowercase().contains(&kw.to_lowercase()) {
-                let subject = mail.lines()
-                    .find(|l| l.to_lowercase().starts_with("subject:"))
-                    .unwrap_or("(pas de sujet)");
-                println!("{subject}");
-                break;
-            }
-        }
-    }
-    write!(stream, "QUIT\r\n").unwrap();
 }
