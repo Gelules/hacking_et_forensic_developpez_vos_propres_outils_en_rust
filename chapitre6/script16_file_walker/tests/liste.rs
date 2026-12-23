@@ -27,7 +27,7 @@ fn texte(octets: &[u8]) -> String {
 #[test]
 fn motifs_du_livre_dans_son_ordre() {
     let fichiers: [&[u8]; 6] = [b"zebre.txt", b"a.txt", b"page.htm", b"b.py", b"sous/c.htm", b"sous/b.htm"];
-    for motifs in [&["racine", "*.txt;*.htm"][..], &["racine", "*.txt", "*.htm"]] {
+    for motifs in [&["racine", "*.txt;*.htm"][..], &["racine", "*.txt", "?.htm;page.*"]] {
         let sortie = liste("motifs", &fichiers, |_| (), motifs);
         assert_eq!(texte(&sortie.stdout), "racine/a.txt\nracine/page.htm\nracine/zebre.txt\nracine/sous/b.htm\nracine/sous/c.htm\n");
         assert!(sortie.status.success());
