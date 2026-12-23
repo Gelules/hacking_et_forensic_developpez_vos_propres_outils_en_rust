@@ -6,7 +6,7 @@ use std::env::current_exe;
 use std::ffi::{c_char, c_int};
 use std::io::{BufRead, BufReader, Lines, Read, Write};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, Instant};
 use windows::core::s;
@@ -17,10 +17,15 @@ use windows::Win32::System::LibraryLoader::*;
 type Printf = unsafe extern "C" fn(*const c_char, ...) -> c_int;
 
 /// Une variable seule dans sa page : rien d'autre ne touche la page surveillée.
+/// Seul le second mot sert : un point d'arrêt sur le premier ne se déclenche que si sa longueur est respectée.
 #[repr(align(4096))]
-struct Page(AtomicU32);
-static ECRITE: Page = Page(AtomicU32::new(0));
-static GARDEE: Page = Page(AtomicU32::new(0));
+struct Page([AtomicU16; 2]);
+const fn page() -> Page {
+    Page([AtomicU16::new(0), AtomicU16::new(0)])
+}
+static ECRITE: Page = page();
+static LUE: Page = page();
+static GARDEE: [Page; 2] = [page(), page()];
 
 /// Le programme débogué : la variable CIBLE choisit ce qu'il fait.
 #[test]
@@ -128,17 +133,18 @@ fn affiche_les_adresses() -> Printf {
         let msvcrt = LoadLibraryA(s!("msvcrt.dll")).unwrap();
         std::mem::transmute(GetProcAddress(msvcrt, s!("printf")).unwrap())
     };
-    println!("{:p} {:p} {:p}", printf, &ECRITE, &GARDEE);
+    println!("{:p} {:p} {:p} {:p}", printf, &ECRITE, &LUE, &GARDEE);
     printf
 }
 
-fn utilise_tout(printf: Printf, i: u32) {
-    let ecrits = unsafe { printf(c"iteration %d de la boucle\n".as_ptr(), i) };
+fn utilise_tout(printf: Printf, i: u16) {
+    let ecrits = unsafe { printf(c"iteration %d de la boucle\n".as_ptr(), i as c_int) };
     assert_eq!(ecrits, 25, "printf ne s'est pas exécuté normalement");
-    for variable in [&ECRITE, &GARDEE] {
-        variable.0.store(i, Ordering::Relaxed);
-        assert_eq!(variable.0.load(Ordering::Relaxed), i);
+    for variable in [&ECRITE, &GARDEE[0], &GARDEE[1]] {
+        variable.0[1].store(i, Ordering::Relaxed);
+        assert_eq!(variable.0[1].load(Ordering::Relaxed), i);
     }
+    assert_eq!(LUE.0[1].load(Ordering::Relaxed), 0);
 }
 
 fn attend(condition: impl Fn() -> bool) {
@@ -210,8 +216,9 @@ struct Cible {
     processus: Child,
     lignes: Lines<BufReader<ChildStdout>>,
     printf: usize,
-    ecrite: String,
-    gardee: String,
+    ecrite: usize,
+    lue: usize,
+    gardee: usize,
 }
 
 impl Cible {
@@ -223,16 +230,22 @@ impl Cible {
             .unwrap();
         let mut lignes = BufReader::new(processus.stdout.take().unwrap()).lines();
         let adresses = lignes.find(|ligne| ligne.as_ref().unwrap().starts_with("0x"));
-        let adresses = adresses.unwrap().unwrap();
-        let [printf, ecrite, gardee] = adresses.split(' ').collect::<Vec<_>>()[..] else {
-            panic!("{adresses}");
+        let adresses: Vec<_> = adresses
+            .unwrap()
+            .unwrap()
+            .split(' ')
+            .map(|adresse| usize::from_str_radix(&adresse[2..], 16).unwrap())
+            .collect();
+        let [printf, ecrite, lue, gardee] = adresses[..] else {
+            panic!("{adresses:x?}");
         };
         Self {
             processus,
             lignes,
-            printf: usize::from_str_radix(&printf[2..], 16).unwrap(),
-            ecrite: ecrite.into(),
-            gardee: gardee.into(),
+            printf,
+            ecrite,
+            lue,
+            gardee,
         }
     }
 
@@ -330,12 +343,13 @@ fn lance_un_programme_au_chemin_accentue() {
     assert!(sortie.contains("Process exited"), "{sortie}{erreurs}");
 }
 
-/// mon_test5.py (p. 155)
+/// mon_test5.py (p. 155) ; donné deux fois, le point d'arrêt garde l'octet d'origine.
 #[test]
 fn point_d_arret_logiciel_sur_printf() {
     let cible = Cible::lance("boucle");
     let arret = format!("addr=0x{:016x}\n  -> Point d'arrêt logiciel", cible.printf);
-    let (sortie, erreurs, code) = cible.attache_et_finit("bp msvcrt.dll!printf");
+    let (sortie, erreurs, code) =
+        cible.attache_et_finit("bp msvcrt.dll!printf bp msvcrt.dll!printf");
     assert_eq!(code, 0, "{sortie}{erreurs}");
     assert_eq!(sortie.matches(&arret).count(), 1, "{arret} : {sortie}");
 }
@@ -353,24 +367,35 @@ fn point_d_arret_materiel_sur_printf() {
     assert_eq!(sortie.matches("atteint").count(), 1, "{sortie}");
 }
 
+/// Une lecture déclenche « rw », pas « w ».
 #[test]
-fn point_d_arret_materiel_en_ecriture() {
+fn point_d_arret_materiel_en_ecriture_et_en_acces() {
     let cible = Cible::lance("boucle");
-    let point = format!("hw {} 4 w", cible.ecrite);
-    let (sortie, erreurs, code) = cible.attache_et_finit(&point);
+    let Cible { ecrite, lue, .. } = cible;
+    let points = format!("hw {lue:#x} 4 w hw {ecrite:#x} 4 w hw {lue:#x} 4 rw");
+    let (sortie, erreurs, code) = cible.attache_et_finit(&points);
     assert_eq!(code, 0, "{sortie}{erreurs}");
-    let arret = "  -> Point d'arrêt matériel DR0 atteint";
-    assert_eq!(sortie.matches(arret).count(), 1, "{sortie}{erreurs}");
+    for (registre, arrets) in [("DR0", 0), ("DR1", 1), ("DR2", 1)] {
+        let arret = format!("  -> Point d'arrêt matériel {registre} atteint");
+        let vus = sortie.matches(&arret).count();
+        assert_eq!(vus, arrets, "{registre} : {sortie}{erreurs}");
+    }
 }
 
 #[test]
 fn point_d_arret_memoire() {
     let cible = Cible::lance("boucle");
-    let gardee = cible.gardee.clone();
-    let (sortie, erreurs, code) = cible.attache_et_finit(&format!("mem {gardee} 4"));
+    // À cheval sur deux pages, sans commencer au début de la première
+    let points = format!("mem {:#x} 200", cible.gardee + 4000);
+    let arrets = [2, 4098].map(|octet| {
+        let acces = cible.gardee + octet;
+        format!("  -> Page de garde : accès à 0x{acces:016x}")
+    });
+    let (sortie, erreurs, code) = cible.attache_et_finit(&points);
     assert_eq!(code, 0, "{sortie}{erreurs}");
-    let arret = format!("  -> Page de garde : accès à 0x{:0>16}", &gardee[2..]);
-    assert_eq!(sortie.matches(&arret).count(), 1, "{arret} : {sortie}");
+    for arret in arrets {
+        assert_eq!(sortie.matches(&arret).count(), 1, "{arret} : {sortie}");
+    }
 }
 
 /// Le premier arrêt retire le point d'arrêt, que les autres threads ont déjà pu atteindre.
@@ -419,7 +444,7 @@ fn un_point_d_arret_impossible_est_une_erreur_sans_effet_sur_la_cible() {
 #[test]
 fn entree_detache_la_cible_et_retire_les_points_d_arret() {
     let mut cible = Cible::lance("piégée");
-    let points = format!("hw {} 4 w mem {} 4", cible.ecrite, cible.gardee);
+    let points = format!("hw {:#x} 4 w mem {:#x} 4", cible.ecrite, cible.gardee);
     let mut debogueur = cible.attache(&format!("{points} bp msvcrt.dll!printf"));
     cible.affiche("cible : attachée");
     debogueur.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
