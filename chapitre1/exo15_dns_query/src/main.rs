@@ -86,13 +86,12 @@ fn ligne(enregistrement: &Record) -> String {
     format!("{:<5} {donnee}", enregistrement.record_type().to_string())
 }
 
-async fn chercher(host: &str) -> Result<(), Box<dyn Error>> {
+async fn chercher(host: &str, serveurs: &[NameServerConfig]) -> Result<(), Box<dyn Error>> {
     let mut nom: Name = host.parse()?;
     // Nom complet : sinon le domaine de recherche de resolv.conf serait essayé aussi.
     nom.set_fqdn(true);
 
-    let (config, _) = read_system_conf()?;
-    let resolveur = choisir(config.name_servers(), &nom)
+    let resolveur = choisir(serveurs, &nom)
         .await
         .ok_or("aucun serveur DNS utilisable")?;
     let (trouves, echecs) = releve(&resolveur, &nom).await;
@@ -111,7 +110,11 @@ async fn chercher(host: &str) -> Result<(), Box<dyn Error>> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let host = env::args().nth(1).unwrap_or_else(|| "www.google.com".into());
-    if let Err(e) = chercher(&host).await {
+    let resultat = match read_system_conf() {
+        Ok((config, _)) => chercher(&host, config.name_servers()).await,
+        Err(e) => Err(e.into()),
+    };
+    if let Err(e) = resultat {
         eprintln!("Erreur DNS: {e}");
         std::process::exit(1);
     }
@@ -230,6 +233,9 @@ mod tests {
         let (lignes, echecs) = lignes("panne.exemple.test.").await;
         assert_eq!(lignes, ["A     192.0.2.12"]);
         assert!(echecs.len() == 1 && echecs[0].starts_with("CNAME: "));
+        let serveurs = [faux_serveur(zone())];
+        assert!(chercher("panne.exemple.test", &serveurs).await.is_err());
+        assert!(chercher("exemple.test", &serveurs).await.is_ok());
     }
 
     #[tokio::test]

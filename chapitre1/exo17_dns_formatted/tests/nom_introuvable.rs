@@ -7,6 +7,10 @@ fn nom_introuvable_code_1() {
         .arg("nom.invalid")
         .output()
         .unwrap();
-    assert!(!sortie.stderr.is_empty());
+    let texte = String::from_utf8_lossy(&sortie.stdout);
+    assert!(
+        texte.contains("Résultats pour nom.invalid. (tous les types)"),
+        "{texte}"
+    );
     assert_eq!(sortie.status.code(), Some(1));
 }

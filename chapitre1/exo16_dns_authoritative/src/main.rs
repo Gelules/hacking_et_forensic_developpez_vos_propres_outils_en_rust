@@ -155,13 +155,16 @@ fn ligne(enregistrement: &Record) -> String {
     format!("{:<5} {donnee}", enregistrement.record_type().to_string())
 }
 
-async fn chercher(host: &str) -> Result<(), Box<dyn Error>> {
+async fn chercher(
+    host: &str,
+    serveurs: &[NameServerConfig],
+    port: u16,
+) -> Result<(), Box<dyn Error>> {
     let mut nom: Name = host.parse()?;
     // Nom complet : sinon le domaine de recherche de resolv.conf serait essayé aussi.
     nom.set_fqdn(true);
 
-    let (config, _) = read_system_conf()?;
-    let resolveur = choisir(config.name_servers(), &nom)
+    let resolveur = choisir(serveurs, &nom)
         .await
         .ok_or("aucun serveur DNS utilisable")?;
     let machines = serveurs_de_noms(&resolveur, &nom).await;
@@ -171,7 +174,7 @@ async fn chercher(host: &str) -> Result<(), Box<dyn Error>> {
     let liste: Vec<_> = machines.iter().map(Name::to_string).collect();
     println!("Utilisation du serveur de noms: {}", liste.join(", "));
 
-    let (trouves, echecs) = demander(&resolveur, &machines, &nom, 53).await;
+    let (trouves, echecs) = demander(&resolveur, &machines, &nom, port).await;
     for enregistrement in &trouves {
         println!("{}", ligne(enregistrement));
     }
@@ -187,7 +190,11 @@ async fn chercher(host: &str) -> Result<(), Box<dyn Error>> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let host = env::args().nth(1).unwrap_or_else(|| "www.google.com".into());
-    if let Err(e) = chercher(&host).await {
+    let resultat = match read_system_conf() {
+        Ok((config, _)) => chercher(&host, config.name_servers(), 53).await,
+        Err(e) => Err(e.into()),
+    };
+    if let Err(e) = resultat {
         eprintln!("Erreur DNS: {e}");
         std::process::exit(1);
     }
@@ -272,6 +279,8 @@ mod tests {
             ("perdu.exemple.test.", "CNAME mort.test.", 0),
         ];
         for (nom, attendu, pannes) in attendus {
+            let resultat = chercher(nom, &serveurs, autorite).await;
+            assert_eq!(resultat.is_ok(), pannes == 0, "{nom}");
             let nom = nom.parse().unwrap();
             let resolveur = choisir(&serveurs, &nom).await.unwrap();
             let machines = serveurs_de_noms(&resolveur, &nom).await;

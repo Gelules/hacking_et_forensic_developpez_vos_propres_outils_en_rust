@@ -8,6 +8,10 @@ fn nom_introuvable_code_1() {
         .output()
         .unwrap();
     assert!(sortie.stdout.is_empty());
-    assert!(!sortie.stderr.is_empty());
+    let message = String::from_utf8_lossy(&sortie.stderr);
+    assert!(
+        message.contains("serveur de noms pour nom.invalid."),
+        "{message}"
+    );
     assert_eq!(sortie.status.code(), Some(1));
 }
