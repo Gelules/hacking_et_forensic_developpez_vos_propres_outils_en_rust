@@ -59,8 +59,11 @@ fn cible() {
             let printf = affiche_les_adresses();
             attend(debogueur_present);
             for i in 0..4 {
-                // wine se bloque si un registre de débogage se déclenche pendant un autre événement
-                sleep(Duration::from_millis(200));
+                // wine se bloque si un registre de débogage se déclenche pendant un autre événement ;
+                // d'un trait, le sommeil s'écoulerait pendant que le débogueur tient la cible arrêtée
+                for _ in 0..40 {
+                    sleep(Duration::from_millis(5));
+                }
                 utilise_tout(printf, i);
             }
             println!("cible : fin");
@@ -407,18 +410,19 @@ fn point_d_arret_materiel_sur_printf() {
     assert_eq!(sortie.matches("atteint").count(), 1, "{sortie}");
 }
 
-/// Une lecture déclenche « rw », pas « w ».
+/// Une lecture déclenche « rw », pas « w ». Un seul arrêt par session : wine se bloque s'ils se suivent de trop près.
 #[test]
 fn point_d_arret_materiel_en_ecriture_et_en_acces() {
-    let cible = Cible::lance("boucle");
-    let Cible { ecrite, lue, .. } = cible;
-    let points = format!("hw {lue:#x} 4 w hw {ecrite:#x} 4 w hw {lue:#x} 4 rw");
-    let (sortie, erreurs, code) = cible.attache_et_finit(&points);
-    assert_eq!(code, 0, "{sortie}{erreurs}");
-    for (registre, arrets) in [("DR0", 0), ("DR1", 1), ("DR2", 1)] {
-        let arret = format!("  -> Point d'arrêt matériel {registre} atteint");
-        let vus = sortie.matches(&arret).count();
-        assert_eq!(vus, arrets, "{registre} : {sortie}{erreurs}");
+    for condition in ["w", "rw"] {
+        let cible = Cible::lance("boucle");
+        let Cible { ecrite, lue, .. } = cible;
+        let variable = if condition == "w" { ecrite } else { lue };
+        let points = format!("hw {lue:#x} 4 w hw {variable:#x} 4 {condition}");
+        let (sortie, erreurs, code) = cible.attache_et_finit(&points);
+        assert_eq!(code, 0, "{sortie}{erreurs}");
+        let arrets: Vec<_> = sortie.matches("matériel DR1 atteint").collect();
+        assert_eq!(arrets.len(), 1, "{condition} : {sortie}");
+        assert!(!sortie.contains("DR0 atteint"), "{condition} : {sortie}");
     }
 }
 
