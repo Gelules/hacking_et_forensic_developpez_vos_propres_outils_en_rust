@@ -1,74 +1,55 @@
 use hickory_resolver::config::{NameServerConfig, ResolveHosts, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use hickory_resolver::net::NetError;
-use hickory_resolver::proto::rr::{Name, RData, Record, RecordType};
+use hickory_resolver::proto::rr::RecordType::{self, A, AAAA, CNAME, MX, NS, PTR, SOA, TXT};
+use hickory_resolver::proto::rr::{Name, RData, Record};
 use hickory_resolver::system_conf::read_system_conf;
 use hickory_resolver::TokioResolver;
 use std::env;
 use std::error::Error;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-const TYPES: [RecordType; 8] = [
-    RecordType::CNAME,
-    RecordType::SOA,
-    RecordType::NS,
-    RecordType::A,
-    RecordType::AAAA,
-    RecordType::MX,
-    RecordType::PTR,
-    RecordType::TXT,
-];
+const TYPES: [RecordType; 8] = [CNAME, SOA, NS, A, AAAA, MX, PTR, TXT];
 
-/// Rend un résolveur limité à ce serveur, s'il accepte de répondre au sujet de `nom`.
-async fn essayer(serveur: &NameServerConfig, nom: &Name) -> Result<TokioResolver, NetError> {
-    let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
-    let mut constructeur =
-        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-    let options = constructeur.options_mut();
-    // /etc/hosts n'est pas le DNS.
-    options.use_hosts_file = ResolveHosts::Never;
-    // Un serveur muet est abandonné après 5 s au lieu de 15.
-    options.attempts = 0;
-    let resolveur = constructeur.build()?;
-    // Deux essais : un bon serveur échoue sur A quand l'alias mène à un domaine mort.
-    let essais = tokio::join!(
-        resolveur.lookup(nom.clone(), RecordType::A),
-        resolveur.lookup(nom.clone(), RecordType::CNAME),
-    );
-    match essais {
-        (Err(a), Err(cname)) if !a.is_no_records_found() && !cname.is_no_records_found() => Err(a),
-        _ => Ok(resolveur),
-    }
-}
-
-/// Premier serveur utilisable, dans l'ordre de la liste.
-/// Avec la liste entière, hickory en interrogerait deux à la fois et s'arrêterait au premier refus.
-async fn choisir(serveurs: &[NameServerConfig], nom: &Name) -> Option<TokioResolver> {
-    for serveur in serveurs {
-        match essayer(serveur, nom).await {
-            Ok(resolveur) => return Some(resolveur),
-            Err(e) => eprintln!("Serveur {} écarté: {e}", serveur.ip),
-        }
-    }
-    None
-}
-
+/// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
+/// hickory, elle serait abandonnée au premier refus.
 /// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482).
 /// Rend les enregistrements trouvés et les types restés sans réponse.
-async fn releve(resolveur: &TokioResolver, nom: &Name) -> (Vec<Record>, Vec<String>) {
-    let mut trouves = Vec::new();
-    let mut echecs = Vec::new();
-    for genre in TYPES {
-        match resolveur.lookup(nom.clone(), genre).await {
-            Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
-            Err(e) if e.is_no_records_found() => {}
-            Err(e) => echecs.push(format!("{genre}: {e}")),
+async fn interroger(
+    serveurs: &[NameServerConfig],
+    nom: &Name,
+) -> Result<(Vec<Record>, Vec<String>), Box<dyn Error>> {
+    for serveur in serveurs {
+        let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
+        let mut constructeur =
+            TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
+        let options = constructeur.options_mut();
+        // /etc/hosts n'est pas le DNS.
+        options.use_hosts_file = ResolveHosts::Never;
+        // Un serveur muet est abandonné après 5 s au lieu de 15.
+        options.attempts = 0;
+        let resolveur = constructeur.build()?;
+        let questions = TYPES.map(|genre| {
+            let (resolveur, nom) = (resolveur.clone(), nom.clone());
+            tokio::spawn(async move { resolveur.lookup(nom, genre).await })
+        });
+
+        let (mut trouves, mut echecs) = (Vec::new(), Vec::new());
+        for (genre, question) in TYPES.into_iter().zip(questions) {
+            match question.await? {
+                Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
+                Err(e) if e.is_no_records_found() => {}
+                Err(e) => echecs.push(format!("{genre}: {e}")),
+            }
+            if genre == CNAME && !trouves.is_empty() {
+                break;
+            }
         }
-        if genre == RecordType::CNAME && !trouves.is_empty() {
-            break;
+        if echecs.len() < TYPES.len() {
+            return Ok((trouves, echecs));
         }
+        eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
     }
-    (trouves, echecs)
+    Err("aucun serveur DNS utilisable".into())
 }
 
 fn ligne(enregistrement: &Record) -> String {
@@ -87,14 +68,8 @@ fn ligne(enregistrement: &Record) -> String {
 }
 
 async fn chercher(host: &str, serveurs: &[NameServerConfig]) -> Result<(), Box<dyn Error>> {
-    let mut nom: Name = host.parse()?;
-    // Nom complet : sinon le domaine de recherche de resolv.conf serait essayé aussi.
-    nom.set_fqdn(true);
-
-    let resolveur = choisir(serveurs, &nom)
-        .await
-        .ok_or("aucun serveur DNS utilisable")?;
-    let (trouves, echecs) = releve(&resolveur, &nom).await;
+    let nom: Name = host.parse()?;
+    let (trouves, echecs) = interroger(serveurs, &nom).await?;
     for enregistrement in &trouves {
         println!("{}", ligne(enregistrement));
     }
@@ -192,8 +167,7 @@ mod tests {
     async fn lignes(nom: &str) -> (Vec<String>, Vec<String>) {
         let serveurs = [faux_serveur(Vec::new()), faux_serveur(zone())];
         let nom = nom.parse().unwrap();
-        let resolveur = choisir(&serveurs, &nom).await.unwrap();
-        let (trouves, echecs) = releve(&resolveur, &nom).await;
+        let (trouves, echecs) = interroger(&serveurs, &nom).await.unwrap();
         (trouves.iter().map(ligne).collect(), echecs)
     }
 
@@ -241,6 +215,6 @@ mod tests {
     #[tokio::test]
     async fn aucun_serveur_utilisable() {
         let nom = "exemple.test.".parse().unwrap();
-        assert!(choisir(&[faux_serveur(Vec::new())], &nom).await.is_none());
+        assert!(interroger(&[faux_serveur(Vec::new())], &nom).await.is_err());
     }
 }
