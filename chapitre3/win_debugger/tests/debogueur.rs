@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Lines, Read, Write};
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::Barrier;
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, Instant};
 use windows::core::s;
@@ -28,7 +29,7 @@ const fn page() -> Page {
 }
 static ECRITE: Page = page();
 static LUE: Page = page();
-static GARDEE: [Page; 2] = [page(), page()];
+static GARDEE: [Page; 1000] = [const { page() }; 1000];
 
 /// Le programme débogué : la variable CIBLE choisit ce qu'il fait.
 #[test]
@@ -84,11 +85,25 @@ fn cible() {
             attend(|| !debogueur_present());
             println!("cible : fin");
         }
-        // Ne touche aux points d'arrêt qu'une fois le débogueur parti
-        "piégée" => {
+        // Ne touche aux points d'arrêt qu'une fois le débogueur parti ;
+        // les threads de « parcourue » atteignent des pages gardées pendant qu'il part
+        role @ ("piégée" | "parcourue") => {
             let printf = affiche_les_adresses();
-            attend(|| unsafe { (printf as *const u8).read_volatile() } == 0xCC);
-            println!("cible : attachée");
+            let nombre = if role == "parcourue" { 8 } else { 0 };
+            let depart = &Barrier::new(nombre + 1);
+            std::thread::scope(|threads| {
+                for i in 0..nombre {
+                    threads.spawn(move || {
+                        depart.wait();
+                        for page in GARDEE[2..].iter().skip(i).step_by(nombre) {
+                            page.0[1].store(1, Ordering::Relaxed);
+                        }
+                    });
+                }
+                attend(|| unsafe { (printf as *const u8).read_volatile() } == 0xCC);
+                println!("cible : attachée");
+                depart.wait();
+            });
             attend(|| !debogueur_present());
             utilise_tout(printf, 0);
             println!("cible : fin");
@@ -457,10 +472,11 @@ fn un_point_d_arret_impossible_est_une_erreur_sans_effet_sur_la_cible() {
 }
 
 /// Fait partir le débogueur une fois ses points d'arrêt posés ; la cible doit finir comme s'il n'était pas venu.
-fn detache(depart: impl Fn(&Cible, &mut Child)) {
-    let mut cible = Cible::lance("piégée");
-    let points = format!("hw {:#x} 4 w mem {:#x} 4", cible.ecrite, cible.gardee);
-    let mut debogueur = cible.attache(&format!("{points} bp msvcrt.dll!printf"));
+fn detache(role: &str, depart: impl Fn(&Cible, &mut Child)) {
+    let mut cible = Cible::lance(role);
+    let zone = format!("mem {:#x} {}", cible.gardee, size_of_val(&GARDEE));
+    let points = format!("hw {:#x} 4 w {zone} bp msvcrt.dll!printf", cible.ecrite);
+    let mut debogueur = cible.attache(&points);
     cible.affiche("cible : attachée");
     depart(&cible, &mut debogueur);
     let (sortie, erreurs, code) = termine(debogueur);
@@ -468,9 +484,10 @@ fn detache(depart: impl Fn(&Cible, &mut Child)) {
     cible.finit();
 }
 
+/// Des threads ont déjà atteint des pages gardées quand le débogueur retire ses points d'arrêt.
 #[test]
 fn entree_detache_la_cible_et_retire_les_points_d_arret() {
-    detache(|_, debogueur| {
+    detache("parcourue", |_, debogueur| {
         let entree = debogueur.stdin.as_mut().unwrap();
         entree.write_all(b"\n").unwrap();
     });
@@ -478,7 +495,7 @@ fn entree_detache_la_cible_et_retire_les_points_d_arret() {
 
 #[test]
 fn ctrl_c_detache_la_cible_et_retire_les_points_d_arret() {
-    detache(|_, debogueur| {
+    detache("piégée", |_, debogueur| {
         let mut ctrl_c = relance("ctrl_c");
         let resultat = ctrl_c.env("DEBOGUEUR", debogueur.id().to_string()).output();
         let resultat = resultat.unwrap();
@@ -489,7 +506,7 @@ fn ctrl_c_detache_la_cible_et_retire_les_points_d_arret() {
 /// Comme quand on quitte `win_debugger ... | more`
 #[test]
 fn une_sortie_fermee_detache_la_cible_et_retire_les_points_d_arret() {
-    detache(|cible, debogueur| {
+    detache("piégée", |cible, debogueur| {
         drop(debogueur.stdout.take());
         // Le débogueur ne s'en aperçoit qu'à l'événement suivant
         let processus = HANDLE(cible.processus.as_raw_handle());

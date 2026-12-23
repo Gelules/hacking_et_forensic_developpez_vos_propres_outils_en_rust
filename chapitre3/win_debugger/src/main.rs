@@ -341,6 +341,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                 }
 
                 if DETACH.load(Ordering::Relaxed) {
+                    // À chaque événement : le premier INT3, qui pose les points demandés, peut arriver après DETACH
                     self.clear()?;
                     timeout = 0;
                 }
@@ -552,7 +553,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
         /// Retire les points d'arrêt encore posés.
         unsafe fn clear(&mut self) -> Result<()> {
-            for page in mem::take(&mut self.guarded_pages) {
+            // Sans vider la liste : des threads ont pu atteindre ces pages, et leurs exceptions attendent encore
+            for &page in &self.guarded_pages {
                 self.guard(page, false)?;
             }
             for (&addr, &original) in &self.breakpoints {
