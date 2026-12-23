@@ -8,6 +8,9 @@ fn main() {
                 println!("{}: {}", host, addr.ip());
             }
         }
-        Err(e) => eprintln!("Résolution impossible: {e}"),
+        Err(e) => {
+            eprintln!("Résolution impossible: {e}");
+            std::process::exit(1);
+        }
     }
 }
