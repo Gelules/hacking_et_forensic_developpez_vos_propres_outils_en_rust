@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 use suppaftp::types::FileType;
 use suppaftp::{Encoding, FtpError, FtpStream, Mode};
 
@@ -101,6 +102,8 @@ fn address(host: &str) -> String {
 
 fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
     let mut ftp = FtpStream::connect(address(server))?;
+    // Sans limite, un serveur qui ne confirme jamais le transfert bloquerait l'outil.
+    ftp.get_ref().set_read_timeout(Some(Duration::from_secs(60)))?;
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }

@@ -4,6 +4,11 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const MINUTE: Duration = Duration::from_secs(60);
+/// Fin de transfert que le serveur n'envoie qu'au bout de 2 s.
+const TOO_LATE: &str = "226 trop tard";
 
 const REMOTE: &[u8] = b"d\xe9j\xe0 vu\r\n\r\nseul LF\nCR \r au milieu\r\nsans fin";
 const LOCAL: &[u8] = b"d\xe9j\xe0 vu\n\nseul LF\nCR \r au milieu\nsans fin\n";
@@ -35,6 +40,9 @@ fn serve(ip: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<Stri
                 "RETR" => {
                     client.get_mut().write_all(b"150 envoi\r\n").unwrap();
                     passive.accept().unwrap().0.write_all(REMOTE).unwrap();
+                    if ending == TOO_LATE {
+                        thread::sleep(Duration::from_secs(2));
+                    }
                     ending.to_string()
                 }
                 "QUIT" => "221 au revoir".to_string(),
@@ -54,7 +62,7 @@ fn local_file(name: &str) -> PathBuf {
 fn writes_the_file_line_by_line_like_retrlines() {
     let (address, server) = serve("127.0.0.1", "226 fini");
     let local = local_file("ipv4");
-    let result = run(&address, &local);
+    let result = run(&address, MINUTE, &local);
     let written = fs::read(&local);
     let _ = fs::remove_file(&local);
     result.unwrap();
@@ -68,7 +76,7 @@ fn writes_the_file_line_by_line_like_retrlines() {
 fn downloads_over_ipv6() {
     let (address, _server) = serve("::1", "226 fini");
     let local = local_file("ipv6");
-    let result = run(&address, &local);
+    let result = run(&address, MINUTE, &local);
     let written = fs::read(&local);
     let _ = fs::remove_file(&local);
     result.unwrap();
@@ -79,9 +87,18 @@ fn downloads_over_ipv6() {
 fn aborted_transfer_is_an_error_and_leaves_no_file() {
     let (address, _server) = serve("127.0.0.1", "426 transfert interrompu");
     let local = local_file("426");
-    let result = run(&address, &local);
+    let result = run(&address, MINUTE, &local);
     let written = fs::read(&local);
     let _ = fs::remove_file(&local);
     assert!(result.unwrap_err().to_string().contains("426"));
     assert!(written.is_err());
+}
+
+#[test]
+fn server_that_stays_silent_is_an_error() {
+    let (address, _server) = serve("127.0.0.1", TOO_LATE);
+    let local = local_file("tard");
+    let result = run(&address, Duration::from_millis(200), &local);
+    let _ = fs::remove_file(&local);
+    assert!(result.is_err());
 }

@@ -2,6 +2,11 @@ use super::run;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const MINUTE: Duration = Duration::from_secs(60);
+/// Fin de transfert que le serveur n'envoie qu'au bout de 2 s.
+const TOO_LATE: &str = "226 trop tard";
 
 /// Serveur d'une seule session, qui finit le transfert par `ending`. Rend les commandes reçues.
 /// Il écoute en IPv4 si la machine n'a pas l'adresse `ip`.
@@ -31,6 +36,9 @@ fn serve(ip: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<Stri
                     client.get_mut().write_all(b"150 liste\r\n").unwrap();
                     let names = b"welcome.msg\r\n\xe9t\xe9.txt\r\npub\tvieux\r\npub\r\n avec espaces \r\n";
                     passive.accept().unwrap().0.write_all(names).unwrap();
+                    if ending == TOO_LATE {
+                        thread::sleep(Duration::from_secs(2));
+                    }
                     ending.to_string()
                 }
                 "QUIT" => "221 au revoir".to_string(),
@@ -47,7 +55,7 @@ fn counts_and_sorts_the_names_without_changing_them() {
     for ip in ["127.0.0.1", "::1"] {
         let (address, server) = serve(ip, "226 fini");
         let mut out = Vec::new();
-        run(&address, &mut out).unwrap();
+        run(&address, MINUTE, &mut out).unwrap();
         let expected = b"5 entr\xc3\xa9es:\n avec espaces \npub\npub\tvieux\nwelcome.msg\n\xe9t\xe9.txt\n";
         assert!(out == expected, "{}", out.escape_ascii());
         assert_eq!(server.join().unwrap()[1], "PASS anonymous@");
@@ -58,6 +66,12 @@ fn counts_and_sorts_the_names_without_changing_them() {
 fn aborted_listing_is_an_error_and_shows_nothing() {
     let (address, _server) = serve("127.0.0.1", "426 transfert interrompu");
     let mut out = Vec::new();
-    assert!(run(&address, &mut out).unwrap_err().to_string().contains("426"));
+    assert!(run(&address, MINUTE, &mut out).unwrap_err().to_string().contains("426"));
     assert!(out.is_empty(), "{}", out.escape_ascii());
+}
+
+#[test]
+fn server_that_stays_silent_is_an_error() {
+    let (address, _server) = serve("127.0.0.1", TOO_LATE);
+    assert!(run(&address, Duration::from_millis(200), &mut Vec::new()).is_err());
 }

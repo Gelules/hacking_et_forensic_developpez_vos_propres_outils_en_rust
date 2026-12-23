@@ -4,6 +4,11 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const MINUTE: Duration = Duration::from_secs(60);
+/// Fin de transfert que le serveur n'envoie qu'au bout de 2 s.
+const TOO_LATE: &str = "226 trop tard";
 
 /// 5000 octets qui couvrent toutes les valeurs, CR et LF compris.
 fn remote() -> Vec<u8> {
@@ -38,6 +43,9 @@ fn serve(ip: &'static str, size: &'static str, ending: &'static str) -> (String,
                 "RETR" => {
                     client.get_mut().write_all(b"150 envoi\r\n").unwrap();
                     passive.accept().unwrap().0.write_all(&remote()).unwrap();
+                    if ending == TOO_LATE {
+                        thread::sleep(Duration::from_secs(2));
+                    }
                     ending.to_string()
                 }
                 "QUIT" => "221 au revoir".to_string(),
@@ -58,7 +66,7 @@ fn shows_the_progress_of_an_identical_copy() {
     let (address, server) = serve("127.0.0.1", "213 5000", "226 fini");
     let local = local_file("ipv4");
     let mut out = Vec::new();
-    let result = run(&address, &local, &mut out);
+    let result = run(&address, MINUTE, &local, &mut out);
     let written = fs::read(&local);
     let _ = fs::remove_file(&local);
     result.unwrap();
@@ -82,7 +90,7 @@ fn shows_no_total_when_the_size_is_unknown() {
         let (address, _server) = serve(ip, size, "226 fini");
         let local = local_file("inconnue");
         let mut out = Vec::new();
-        let result = run(&address, &local, &mut out);
+        let result = run(&address, MINUTE, &local, &mut out);
         let written = fs::read(&local);
         let _ = fs::remove_file(&local);
         result.unwrap();
@@ -101,10 +109,19 @@ fn incomplete_transfer_is_an_error_and_leaves_no_file() {
     for (size, ending, message) in cases {
         let (address, _server) = serve("127.0.0.1", size, ending);
         let local = local_file("incomplet");
-        let result = run(&address, &local, &mut Vec::new());
+        let result = run(&address, MINUTE, &local, &mut Vec::new());
         let written = fs::read(&local);
         let _ = fs::remove_file(&local);
         assert!(result.unwrap_err().to_string().contains(message));
         assert!(written.is_err());
     }
+}
+
+#[test]
+fn server_that_stays_silent_is_an_error() {
+    let (address, _server) = serve("127.0.0.1", "213 5000", TOO_LATE);
+    let local = local_file("tard");
+    let result = run(&address, Duration::from_millis(200), &local, &mut Vec::new());
+    let _ = fs::remove_file(&local);
+    assert!(result.is_err());
 }

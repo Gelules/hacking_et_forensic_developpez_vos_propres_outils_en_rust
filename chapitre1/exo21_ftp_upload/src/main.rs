@@ -2,6 +2,7 @@ use std::env;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 use suppaftp::types::FileType;
 use suppaftp::{FtpStream, Mode};
 
@@ -13,6 +14,8 @@ fn address(host: &str) -> String {
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut ftp = FtpStream::connect(address(&args[1]))?;
+    // Un serveur muet bloquerait l'outil ; cinq minutes, car il peut tarder à confirmer un gros envoi.
+    ftp.get_ref().set_read_timeout(Some(Duration::from_secs(300)))?;
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }

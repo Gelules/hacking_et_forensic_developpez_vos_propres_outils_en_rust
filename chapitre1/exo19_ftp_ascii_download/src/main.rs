@@ -2,14 +2,17 @@ use std::error::Error;
 use std::fs;
 use std::io::BufRead;
 use std::path::Path;
+use std::time::Duration;
 use suppaftp::types::{FileType, FormatControl};
 use suppaftp::{FtpStream, Mode};
 
 #[cfg(test)]
 mod tests;
 
-fn run(address: &str, local: &Path) -> Result<(), Box<dyn Error>> {
+fn run(address: &str, patience: Duration, local: &Path) -> Result<(), Box<dyn Error>> {
     let mut ftp = FtpStream::connect(address)?;
+    // Sans limite, un serveur qui ne confirme jamais le transfert bloquerait l'outil.
+    ftp.get_ref().set_read_timeout(Some(patience))?;
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
@@ -30,7 +33,7 @@ fn run(address: &str, local: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() {
-    if let Err(e) = run("ftp.gnu.org:21", Path::new("welcome.msg")) {
+    if let Err(e) = run("ftp.gnu.org:21", Duration::from_secs(60), Path::new("welcome.msg")) {
         eprintln!("Erreur: {e}");
         std::process::exit(1);
     }

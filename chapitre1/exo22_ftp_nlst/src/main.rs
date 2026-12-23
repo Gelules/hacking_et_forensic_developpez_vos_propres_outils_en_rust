@@ -1,12 +1,15 @@
 use std::error::Error;
 use std::io::{self, BufRead, BufReader, Write};
+use std::time::Duration;
 use suppaftp::{FtpStream, Mode, Status};
 
 #[cfg(test)]
 mod tests;
 
-fn run(address: &str, out: &mut impl Write) -> Result<(), Box<dyn Error>> {
+fn run(address: &str, patience: Duration, out: &mut impl Write) -> Result<(), Box<dyn Error>> {
     let mut ftp = FtpStream::connect(address)?;
+    // Sans limite, un serveur qui ne confirme jamais le transfert bloquerait l'outil.
+    ftp.get_ref().set_read_timeout(Some(patience))?;
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
@@ -32,7 +35,7 @@ fn run(address: &str, out: &mut impl Write) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() {
-    if let Err(e) = run("ftp.gnu.org:21", &mut io::stdout()) {
+    if let Err(e) = run("ftp.gnu.org:21", Duration::from_secs(60), &mut io::stdout()) {
         eprintln!("Erreur: {e}");
         std::process::exit(1);
     }
