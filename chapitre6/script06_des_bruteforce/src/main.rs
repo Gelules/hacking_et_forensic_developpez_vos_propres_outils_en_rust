@@ -23,8 +23,8 @@ fn main() {
     let thresh = 0.9;
     let mut incomplet = false;
     for key_line in key_file.split(|&c| c == b'\n') {
-        let key_line = key_line.strip_suffix(b"\r").unwrap_or(key_line);
-        if key_line.is_empty() { continue; }
+        // Un « \r » final n'est pas retiré : ce peut être le huitième octet de la clé.
+        if matches!(key_line, b"" | b"\r") { continue; }
         let Some(key) = key_line.first_chunk::<8>() else {
             eprintln!("Clé de moins de 8 octets ignorée: {}", key_line.escape_ascii()); incomplet = true;
             continue;

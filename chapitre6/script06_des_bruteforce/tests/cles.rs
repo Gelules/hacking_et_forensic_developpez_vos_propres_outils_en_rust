@@ -26,6 +26,8 @@ fn cles_prises_en_octets() {
         // clé complétée par des espaces, puis clé coupée au milieu d'un « é »
         (b"cle     \r\n", "MiFCsy3125RGNhzr9+YM69cuJkA0iWKm", "cle     "),
         ("secretaé\n".as_bytes(), "O/JR3hdKEOLX72ke95nrsHux5j67DGaa", r"secreta\xc3"),
+        // clé dont le huitième octet est un retour chariot
+        (b"motdepa\r\n", "JwXVJdzSe+hGzAMuaXV3AD2gDsujDr9z", r"motdepa\r"),
     ] {
         let sortie = essaie("octets", cles, chiffre);
         assert_eq!(sortie.stdout, trouve(affichee), "{}", String::from_utf8_lossy(&sortie.stderr));
@@ -58,7 +60,7 @@ fn chiffre_inutilisable_refuse() {
 
 #[test]
 fn cle_trop_courte_signalee() {
-    let sortie = essaie("courte", b"motdepa\n\nbonjour1\n", CHIFFRE_BONJOUR1);
+    let sortie = essaie("courte", b"motdepa\n\n\r\nbonjour1\r\n", CHIFFRE_BONJOUR1);
     assert_eq!(sortie.stdout, trouve("bonjour1"));
     let erreurs = String::from_utf8_lossy(&sortie.stderr);
     assert_eq!(erreurs.lines().count(), 1, "{erreurs}");
