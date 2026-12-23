@@ -4,4 +4,5 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-lettre = "0.11"
+lettre = { version = "0.11", features = ["tracing"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
