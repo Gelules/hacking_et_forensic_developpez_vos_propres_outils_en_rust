@@ -10,7 +10,8 @@ fn verifie(path: &Path, service: &str, sortie: &mut impl Write) -> io::Result<()
     // Lire un tube nommé ou un périphérique pourrait ne jamais finir.
     if !fs::metadata(path)?.is_file() { return Err(io::Error::other("pas un fichier ordinaire")); }
     let hash = format!("{:x}", Md5::digest(fs::read(path)?));
-    writeln!(sortie, "demande pour {}", path.display()).unwrap();
+    let mut affiche = |debut: &[u8]| sortie.write_all(&[debut, path.as_os_str().as_encoded_bytes(), b"\n"].concat()).unwrap();
+    affiche(b"demande pour ");
     let mut stream = TcpStream::connect(service)?;
     stream.write_all(format!("{hash}\r\n").as_bytes())?;
     let mut response = String::new();
@@ -19,7 +20,7 @@ fn verifie(path: &Path, service: &str, sortie: &mut impl Write) -> io::Result<()
     let verdict = response.lines().find(|l| l.starts_with(&hash)).unwrap_or_default();
     match verdict.split_whitespace().collect::<Vec<_>>()[..] {
         [_, _, "NO_DATA"] => {}
-        [_, _, taux] if taux.parse::<u8>().is_ok() => writeln!(sortie, "<INFECTED>:{}", path.display()).unwrap(),
+        [_, _, taux] if taux.parse::<u8>().is_ok() => affiche(b"<INFECTED>:"),
         _ => return Err(io::Error::other(format!("réponse inexploitable {response:?}"))),
     }
     Ok(())
@@ -52,8 +53,9 @@ fn main() {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
     use std::net::TcpListener;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
     use std::thread;
 
     const MD5_MALWARE: &str = "f3f0c6e992b7562598d9865b6fe8b3a6";
@@ -79,8 +81,8 @@ mod tests {
         let mut sortie = Vec::new();
         let complet = scan_dir(&dir, &service, &mut sortie);
         fs::remove_dir_all(&dir).unwrap();
-        let sortie = String::from_utf8(sortie).unwrap().replace(&format!("{}/", dir.display()), "");
-        let mut lignes: Vec<String> = sortie.lines().map(String::from).collect();
+        let sortie = sortie.escape_ascii().to_string().replace(&format!("{}/", dir.as_os_str().as_bytes().escape_ascii()), "");
+        let mut lignes: Vec<String> = sortie.split_terminator("\\n").map(String::from).collect();
         lignes.sort();
         (lignes, complet)
     }
@@ -88,12 +90,12 @@ mod tests {
     #[test]
     fn seul_le_fichier_reconnu_est_infecte() {
         let (lignes, complet) = scanne("verdict", verdict, |dir| {
-            fs::write(dir.join("sous/malware"), "malware").unwrap();
+            fs::write(dir.join(OsStr::from_bytes(b"sous/malware_\xe9")), "malware").unwrap();
             fs::write(dir.join("sain.txt"), "bonjour").unwrap();
             // Suivi, ce lien ferait demander malware une seconde fois.
             symlink("sous", dir.join("raccourci")).unwrap();
         });
-        assert_eq!(lignes, ["<INFECTED>:sous/malware", "demande pour sain.txt", "demande pour sous/malware"]);
+        assert_eq!(lignes, [r"<INFECTED>:sous/malware_\xe9", "demande pour sain.txt", r"demande pour sous/malware_\xe9"]);
         assert!(complet);
     }
 
