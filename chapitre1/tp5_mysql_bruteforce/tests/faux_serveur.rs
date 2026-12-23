@@ -79,38 +79,40 @@ fn tp5(serveur: &str, dictionnaire: &[u8]) -> (Output, String) {
 }
 
 /// Vérifie que l'outil trouve `bon` avec la dernière `entree` du dictionnaire, en une connexion par essai.
-fn trouve(hote: &str, bon: &'static str, entree: &[u8]) {
+fn trouve(bon: &'static str, entree: &[u8]) {
     let (port, serveur) = faux_serveur(bon);
-    let (sortie, _) = tp5(&format!("{hote}:{port}"), &[b"faux\nautre\n", entree, b"\n"].concat());
+    let (sortie, _) = tp5(&format!("127.0.0.1:{port}"), &[b"faux\nautre\n", entree, b"\n"].concat());
     assert_eq!(String::from_utf8_lossy(&sortie.stdout), format!("[+] Mot de passe trouvé: {bon}\n"), "{sortie:?}");
     assert_eq!(serveur.join().unwrap(), 3);
 }
 
 #[test]
 fn une_seule_connexion_par_essai() {
-    trouve("127.0.0.1", "python", b"python");
+    trouve("python", b"python");
 }
 
 #[test]
 fn mot_de_passe_transmis_tel_quel() {
     for bon in ["a/b", "a?b", "a%41b", "tab\tici", "/etc", "a#b", "#abc", "p%40ss", "p@ss:w", "été", "a\\b"] {
-        trouve("127.0.0.1", bon, bon.as_bytes());
+        trouve(bon, bon.as_bytes());
     }
 }
 
 #[test]
 fn dictionnaire_en_latin1() {
-    trouve("127.0.0.1", "été", b"\xe9t\xe9");
+    trouve("été", b"\xe9t\xe9");
 }
 
 #[test]
 fn espaces_finaux_retires() {
-    trouve("127.0.0.1", "python", b"python \t\r");
+    trouve("python", b"python \t\r");
 }
 
 #[test]
 fn localhost_vise_ipv4() {
-    trouve("localhost", "python", b"python");
+    // port fermé : l'erreur nomme l'adresse essayée, quel que soit le fichier hosts de la machine
+    let (_, rapport) = tp5("localhost:1", b"faux\n");
+    assert!(rapport.contains("127.0.0.1:1"), "{rapport}");
 }
 
 #[test]
@@ -131,11 +133,16 @@ fn panne_distinguee_d_un_refus() {
     assert!(refus.status.success(), "{refus:?}");
     assert_eq!(String::from_utf8_lossy(&refus.stdout), "[-] Mot de passe non trouvé\n");
 
-    let port_ferme = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let (panne, rapport) = tp5(&format!("127.0.0.1:{port_ferme}"), b"faux\nautre\n");
-    assert!(!panne.status.success(), "{panne:?}");
-    assert!(panne.stdout.is_empty() && !panne.stderr.is_empty(), "{panne:?}");
-    assert!(rapport.contains("Arrêt") && !rapport.contains("non trouvé"), "{rapport}");
+    let sature = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port_sature = sature.local_addr().unwrap().port();
+    thread::spawn(move || envoie(&mut sature.accept().unwrap().0, 0, b"\xff\x10\x04Too many connections"));
+    // rien n'écoute sur le port 1
+    for port in [port_sature, 1] {
+        let (panne, rapport) = tp5(&format!("127.0.0.1:{port}"), b"faux\nautre\n");
+        assert!(!panne.status.success(), "{panne:?}");
+        assert!(panne.stdout.is_empty() && !panne.stderr.is_empty(), "{panne:?}");
+        assert!(rapport.starts_with("Arrêt sur « faux »") && !rapport.contains("non trouvé"), "{rapport}");
+    }
 }
 
 #[test]

@@ -10,12 +10,13 @@ fn main() {
         eprintln!("Usage: {} <serveur[:port]> <dictionnaire> [rapport]", args[0].display());
         std::process::exit(1);
     }
-    // 127.0.0.1 et non localhost : mysql n'essaie que la première adresse d'un nom, souvent ::1
     // ni base, ni requête (max_allowed_packet en évite une) : un compte restreint ou expiré n'y a pas droit
-    let url = format!("mysql://root@{}/?prefer_socket=false&max_allowed_packet=16777216", args[1].display())
-        .replace("@localhost:", "@127.0.0.1:")
-        .replace("@localhost/", "@127.0.0.1/");
-    let server = OptsBuilder::from_opts(Opts::from_url(&url).expect("Serveur invalide"))
+    let url = format!("mysql://root@{}/?prefer_socket=false&max_allowed_packet=16777216", args[1].display());
+    let server = Opts::from_url(&url).expect("Serveur invalide");
+    // mysql n'essaie que la première adresse d'un nom, souvent ::1 pour localhost
+    let host = match &*server.get_ip_or_hostname() { "localhost" => "127.0.0.1", host => host }.to_owned();
+    let server = OptsBuilder::from_opts(server)
+        .ip_or_hostname(Some(host))
         .additional_capabilities(consts::CapabilityFlags::CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS)
         // un port HTTP attend sans rien dire ; un serveur MySQL peut tarder, le temps d'un DNS inverse
         .read_timeout(Some(Duration::from_secs(30)));
