@@ -1,7 +1,7 @@
 use std::env;
 use std::error::Error;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 use suppaftp::types::FileType;
@@ -31,7 +31,11 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     content.fill_buf()?;
     let name = Path::new(&args[4]).file_name().and_then(|n| n.to_str()).ok_or("nom de fichier absent")?;
     ftp.transfer_type(FileType::Binary)?;
-    ftp.put_file(name, &mut content)?;
+    let mut stream = ftp.put_with_stream(name)?;
+    let sent = io::copy(&mut content, &mut stream);
+    // La réponse du serveur d'abord : s'il a coupé l'envoi, elle dit pourquoi.
+    stream.finish()?;
+    sent?;
     println!("Fichier {name} uploadé");
     ftp.quit()?;
     Ok(())

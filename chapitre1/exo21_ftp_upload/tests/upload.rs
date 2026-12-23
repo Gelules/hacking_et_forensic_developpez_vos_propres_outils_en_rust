@@ -35,7 +35,13 @@ fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
                 // En IPv4 seulement. Comme derrière un NAT, rien n'écoute à l'adresse annoncée.
                 "PASV" if address.is_ipv4() => format!("227 mode passif (127,0,0,2,{},{})", port >> 8, port & 255),
-                "STOR" if commands.contains(&"CWD plein".to_string()) => "552 quota depasse".to_string(),
+                "STOR" if command.ends_with("stdin") => "552 quota depasse".to_string(),
+                "STOR" if commands.contains(&"CWD plein".to_string()) => {
+                    // Le refus arrive pendant l'envoi : la connexion se ferme sur des octets non lus.
+                    client.get_mut().write_all(b"150 pret a recevoir\r\n").unwrap();
+                    passive.accept().unwrap().0.read_exact(&mut [0]).unwrap();
+                    "552 quota depasse".to_string()
+                }
                 "STOR" => {
                     client.get_mut().write_all(b"150 pret a recevoir\r\n").unwrap();
                     passive.accept().unwrap().0.read_to_end(&mut stored).unwrap();
@@ -139,7 +145,10 @@ fn refused(path: &str) {
 #[test]
 fn refused_upload_is_an_error() {
     let (dir, _) = local_file("exo21-refus");
-    refused(dir.join("image.bin").to_str().unwrap());
+    let path = dir.join("image.bin");
+    // 64 Mo : l'envoi ne tient pas dans les tampons, il est coupé en route.
+    fs::File::create(&path).unwrap().set_len(64 << 20).unwrap();
+    refused(path.to_str().unwrap());
     fs::remove_dir_all(dir).unwrap();
 }
 
