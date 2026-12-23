@@ -1,4 +1,4 @@
-use image::{ImageError, ImageFormat, ImageReader, ImageResult, Rgb, RgbImage};
+use image::{ImageError, ImageFormat, ImageReader, ImageResult, RgbImage};
 use std::io::{BufReader, ErrorKind};
 use std::path::Path;
 use std::{env, fs::File};
@@ -10,7 +10,7 @@ fn main() {
         eprintln!("Usage: script14_stegano_encode <image_in> <message> <image_out.png>");
         std::process::exit(1);
     }
-    let img = read(Path::new(&args[1])).unwrap_or_else(|e| {
+    let mut img = read(Path::new(&args[1])).unwrap_or_else(|e| {
         eprintln!("{}: {e}", args[1].display());
         std::process::exit(1);
     });
@@ -24,26 +24,13 @@ fn main() {
         eprintln!("Message trop long ({len} octets, max {max} dans cette image de {w}x{h})");
         std::process::exit(1);
     }
-    let len_bits: Vec<u8> = (0..8).rev().map(|i| ((len >> i) & 1) as u8).collect();
-    let msg_bits: Vec<u8> = message.iter()
-        .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
-        .collect();
-    let all_bits: Vec<u8> = [len_bits, msg_bits].concat();
-    let mut out = RgbImage::new(w, h);
-    let mut bit_idx = 0;
-    for y in 0..h {
-        for x in 0..w {
-            let pixel = img.get_pixel(x, y);
-            let mut r = pixel[0];
-            if bit_idx < all_bits.len() {
-                r = (r & 0xFE) | all_bits[bit_idx];
-                bit_idx += 1;
-            }
-            out.put_pixel(x, y, Rgb([r, pixel[1], pixel[2]]));
-        }
+    let bytes = [&[len as u8], message].concat();
+    let bits = bytes.iter().flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1));
+    for (pixel, bit) in img.pixels_mut().zip(bits) {
+        pixel[0] = (pixel[0] & 0xFE) | bit;
     }
     // Toujours en PNG, comme le livre : JPEG et GIF détruiraient le message.
-    out.save_with_format(&args[3], ImageFormat::Png).unwrap_or_else(|e| {
+    img.save_with_format(&args[3], ImageFormat::Png).unwrap_or_else(|e| {
         eprintln!("{}: {e}", args[3].display());
         std::process::exit(1);
     });
