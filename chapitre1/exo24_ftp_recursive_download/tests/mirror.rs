@@ -73,7 +73,8 @@ fn serve(ip: &'static str, tree: Tree) -> String {
                     "200 ok".to_string()
                 }
                 "PWD" if cwd == "/" => "257 \"/\"".to_string(),
-                "PWD" => format!("257 \"{}\"", cwd.trim_end_matches('/')),
+                // Un guillemet du chemin est doublé (RFC 959).
+                "PWD" => format!("257 \"{}\"", cwd.trim_end_matches('/').replace('"', "\"\"")),
                 "CWD" if find(&folder).is_some() => {
                     cwd = folder;
                     "250 ok".to_string()
@@ -172,6 +173,14 @@ fn dot_copies_the_current_folder() {
     let (output, files) = mirror(&workdir("point"), &[&serve("127.0.0.1", SERVER), "."]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(files.len(), 3, "{files:?}");
+}
+
+#[test]
+fn quotes_in_the_folder_name_are_kept() {
+    const TREE: Tree = &[("/a \"b\"/", "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 a\r\n"), ("/a \"b\"/a", "un")];
+    let (output, files) = mirror(&workdir("guillemets"), &[&serve("127.0.0.1", TREE), "/a \"b\""]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(files, ["ftp_download/a : un"]);
 }
 
 #[test]

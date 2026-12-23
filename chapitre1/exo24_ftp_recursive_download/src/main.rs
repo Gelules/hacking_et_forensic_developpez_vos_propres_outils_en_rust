@@ -134,9 +134,9 @@ fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
     ftp.set_encoding(Latin1);
     ftp.login("anonymous", "anonymous@")?;
     ftp.transfer_type(FileType::Binary)?;
-    // PWD rend un chemin absolu, même si l'argument est relatif.
+    // PWD rend un chemin absolu, même si l'argument est relatif ; il y double les guillemets.
     ftp.cwd(Latin1.decode(dir.as_bytes()))?;
-    let dir = ftp.pwd()?;
+    let dir = ftp.pwd()?.replace("\"\"", "\"");
     let complete = download_dir(&mut ftp, &dir, Path::new("ftp_download"))?;
     ftp.quit()?;
     if !complete {
