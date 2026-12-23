@@ -197,8 +197,9 @@ fn ligne(numero: usize, enregistrement: &Record) -> String {
 /// Nom à chercher ensuite, et les types à demander pour lui.
 fn suite(enregistrement: &Record) -> Option<(Name, &'static [RecordType])> {
     let (nom, types): (_, &[RecordType]) = match &enregistrement.data {
-        RData::NS(nom) => (&nom.0, &[RecordType::A]),
-        RData::MX(mx) => (&mx.exchange, &[RecordType::A]),
+        // Avec A seul, hickory poursuivrait un alias auprès de ce serveur, qui refuse les autres zones.
+        RData::NS(nom) => (&nom.0, &[RecordType::CNAME, RecordType::A]),
+        RData::MX(mx) => (&mx.exchange, &[RecordType::CNAME, RecordType::A]),
         RData::CNAME(nom) => (&nom.0, &TYPES),
         RData::PTR(nom) => (&nom.0, &TYPES),
         _ => return None,
@@ -223,7 +224,7 @@ async fn explorer(
             continue;
         }
         let portee = match types {
-            [genre] => format!("type {genre}"),
+            [_, genre] => format!("type {genre}"),
             _ => "tous les types".into(),
         };
         writeln!(sortie, "{}", "-".repeat(77))?;
@@ -355,8 +356,13 @@ mod tests {
                 ("muette.exemple.test.", RecordType::MX, "0 ."),
                 ("panne.exemple.test.", RecordType::A, "192.0.2.12"),
                 ("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
+                ("alias.exemple.test.", RecordType::MX, "5 mx.exemple.test."),
+                ("mx.exemple.test.", RecordType::CNAME, "mx.hors.test."),
             ],
-            &[("panne.exemple.test.", RecordType::CNAME)],
+            &[
+                ("panne.exemple.test.", RecordType::CNAME),
+                ("mx.hors.test.", RecordType::A),
+            ],
         );
 
         let mut sortie = Vec::new();
@@ -417,6 +423,11 @@ pas trouvé
         let alias = "\n\n1  CNAME Alias pour:  mort.test.\n---";
         assert!(!complet && texte.contains(alias), "{texte}");
         assert!(texte.contains("\n\nerreur: NS de mort.test.: "), "{texte}");
+
+        // Le serveur de messagerie est un alias vers un domaine que ce serveur ne sert pas.
+        let (_, texte) = exploration("alias.exemple.test").await;
+        let alias = "mx.exemple.test. (type A)\n\n1  CNAME Alias pour:  mx.hors.test.\n---";
+        assert!(texte.contains(alias), "{texte}");
 
         let (complet, texte) = exploration("muette.exemple.test").await;
         assert!(complet && texte.ends_with(" ., priorité 0\n"), "{texte}");
