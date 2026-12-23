@@ -3,12 +3,15 @@
 
 use native_tls::{Identity, TlsAcceptor};
 use rcgen::{generate_simple_self_signed, CertifiedKey};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
-const PAGE: &[u8] = b"HTTP/1.0 200 OK\r\n\r\nd\xe9j\xe0 vu";
+/// Page latin-1 plus longue que ce que retient un tube, 64 Kio.
+fn page() -> Vec<u8> {
+    [b"HTTP/1.0 200 OK\r\n\r\n".as_slice(), &b"d\xe9j\xe0 vu ".repeat(20_000)].concat()
+}
 
 /// Rend l'outil, prêt à joindre un serveur TLS local dont il connaît le certificat, autosigné au nom de `name`.
 fn tool(file: &str, name: &str, close_notify: bool) -> Command {
@@ -25,7 +28,7 @@ fn tool(file: &str, name: &str, close_notify: bool) -> Command {
             tls.read_exact(&mut byte).unwrap();
             request.push(byte[0]);
         }
-        tls.write_all(PAGE).unwrap();
+        tls.write_all(&page()).unwrap();
         if close_notify {
             tls.shutdown().unwrap();
         }
@@ -44,14 +47,14 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 #[test]
 fn affiche_les_octets_de_la_page() {
     let out = tool("exo40_propre.pem", "127.0.0.1", true).output().unwrap();
-    assert!(contains(&out.stdout, PAGE), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(contains(&out.stdout, &page()), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success());
 }
 
 #[test]
 fn affiche_puis_signale_une_page_sans_close_notify() {
     let out = tool("exo40_coupe.pem", "127.0.0.1", false).output().unwrap();
-    assert!(contains(&out.stdout, PAGE), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(contains(&out.stdout, &page()), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(!out.status.success());
 }
 
@@ -62,5 +65,17 @@ fn refuse_un_certificat_inconnu_ou_au_nom_d_un_autre_hote() {
         assert_eq!(out.status.code(), Some(1));
         assert!(out.stdout.is_empty());
         assert!(contains(&out.stderr, "Connexion TLS refusée".as_bytes()));
+    }
+}
+
+#[test]
+fn signale_une_sortie_fermee() {
+    for lines in [0, 1] {
+        let mut tool = tool(&format!("exo40_ferme{lines}.pem"), "127.0.0.1", true);
+        let mut tool = tool.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        BufReader::new(tool.stdout.take().unwrap()).lines().take(lines).for_each(drop);
+        let out = tool.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(contains(&out.stderr, b"BrokenPipe"), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }

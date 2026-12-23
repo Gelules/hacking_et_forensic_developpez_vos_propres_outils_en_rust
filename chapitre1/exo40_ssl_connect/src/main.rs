@@ -11,10 +11,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let stream = TcpStream::connect((name, port))?;
     let mut tls = TlsConnector::new()?.connect(name, stream).map_err(|e| format!("Connexion TLS refusée: {e}"))?;
-    println!("Connexion SSL établie");
+    writeln!(io::stdout(), "Connexion SSL établie")?;
     write!(tls, "GET / HTTP/1.0\r\nHost: {host}\r\n\r\n")?;
     let received = io::copy(&mut tls, &mut io::stdout());
-    println!();
+    writeln!(io::stdout())?;
     received.map_err(|e| format!("Fin de connexion anormale, réponse peut-être incomplète: {e}"))?;
     Ok(())
 }
