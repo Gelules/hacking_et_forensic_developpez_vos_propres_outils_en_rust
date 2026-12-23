@@ -35,13 +35,14 @@ fn bytes(text: &str) -> Vec<u8> {
 }
 
 /// Serveur d'une seule session, en ASCII par défaut (RFC 959). RETR coupe à mi-chemin un fichier « coupe… ».
+/// Il écoute en IPv4 si la machine n'a pas l'adresse `ip`.
 fn serve(ip: &'static str, tree: Tree) -> String {
-    let listener = TcpListener::bind((ip, 0)).unwrap();
-    let address = listener.local_addr().unwrap().to_string();
+    let listener = TcpListener::bind((ip, 0)).or_else(|_| TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
     thread::spawn(move || {
         let find = |path: &str| tree.iter().find(|(key, _)| *key == path).map(|(_, value)| *value);
         let mut client = BufReader::new(listener.accept().unwrap().0);
-        let mut passive = TcpListener::bind((ip, 0)).unwrap();
+        let mut passive = TcpListener::bind((address.ip(), 0)).unwrap();
         let (mut cwd, mut binary) = ("/".to_string(), false);
         let mut reply = "220 pret".to_string();
         loop {
@@ -60,7 +61,7 @@ fn serve(ip: &'static str, tree: Tree) -> String {
             };
             let folder = format!("{}/", path.trim_end_matches('/'));
             if command == "PASV" || command == "EPSV" {
-                passive = TcpListener::bind((ip, 0)).unwrap();
+                passive = TcpListener::bind((address.ip(), 0)).unwrap();
             }
             let port = passive.local_addr().unwrap().port();
             reply = match command {
@@ -79,7 +80,7 @@ fn serve(ip: &'static str, tree: Tree) -> String {
                 }
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
                 // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
-                "PASV" if ip == "::1" => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
+                "PASV" if address.is_ipv6() => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
                 "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
                 "LIST" => {
                     client.get_mut().write_all(b"150 liste\r\n").unwrap();
@@ -103,7 +104,7 @@ fn serve(ip: &'static str, tree: Tree) -> String {
             };
         }
     });
-    address
+    address.to_string()
 }
 
 /// Dossier de travail vide, où l'outil crée ftp_download.

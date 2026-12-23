@@ -11,11 +11,12 @@ fn remote() -> Vec<u8> {
 }
 
 /// Serveur d'une seule session, qui répond `size` à SIZE et finit le transfert par `ending`. Rend les commandes reçues.
+/// Il écoute en IPv4 si la machine n'a pas l'adresse `ip`.
 fn serve(ip: &'static str, size: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<String>>) {
-    let listener = TcpListener::bind((ip, 0)).unwrap();
-    let address = listener.local_addr().unwrap().to_string();
+    let listener = TcpListener::bind((ip, 0)).or_else(|_| TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
-        let passive = TcpListener::bind((ip, 0)).unwrap();
+        let passive = TcpListener::bind((address.ip(), 0)).unwrap();
         let port = passive.local_addr().unwrap().port();
         let mut client = BufReader::new(listener.accept().unwrap().0);
         let mut commands = Vec::new();
@@ -32,7 +33,7 @@ fn serve(ip: &'static str, size: &'static str, ending: &'static str) -> (String,
                 "PASS" => "230 connecte".to_string(),
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
                 // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
-                "PASV" if ip == "::1" => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
+                "PASV" if address.is_ipv6() => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
                 "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
                 "SIZE" => size.to_string(),
                 "RETR" => {
@@ -46,7 +47,7 @@ fn serve(ip: &'static str, size: &'static str, ending: &'static str) -> (String,
             commands.push(command);
         }
     });
-    (address, server)
+    (address.to_string(), server)
 }
 
 fn local_file(name: &str) -> PathBuf {

@@ -10,11 +10,12 @@ use std::time::Duration;
 type Received = (Vec<String>, Vec<u8>);
 
 /// Serveur d'une seule session, en ASCII par défaut (RFC 959) : sans TYPE I, il ramène CRLF à LF.
+/// Il écoute en IPv4 si la machine n'a pas l'adresse `ip`.
 fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
-    let listener = TcpListener::bind((ip, 0)).unwrap();
-    let address = listener.local_addr().unwrap().to_string();
+    let listener = TcpListener::bind((ip, 0)).or_else(|_| TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
-        let passive = TcpListener::bind((ip, 0)).unwrap();
+        let passive = TcpListener::bind((address.ip(), 0)).unwrap();
         let port = passive.local_addr().unwrap().port();
         let mut client = BufReader::new(listener.accept().unwrap().0);
         let (mut commands, mut stored) = (Vec::new(), Vec::new());
@@ -33,7 +34,7 @@ fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
                 "CWD" => "250 ok".to_string(),
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
                 // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
-                "PASV" if ip == "::1" => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
+                "PASV" if address.is_ipv6() => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
                 "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
                 "STOR" => {
                     client.get_mut().write_all(b"150 pret a recevoir\r\n").unwrap();
@@ -51,7 +52,7 @@ fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
             commands.push(command);
         }
     });
-    (address, server)
+    (address.to_string(), server)
 }
 
 /// Lance l'outil ; None s'il n'a pas fini en 5 s.
