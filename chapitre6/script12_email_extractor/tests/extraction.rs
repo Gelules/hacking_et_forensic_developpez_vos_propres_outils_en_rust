@@ -5,14 +5,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
 
-/// Lance l'outil sur un fichier de ce contenu, précédé d'un fichier absent si demandé ; rend (adresses triées, erreurs, succès).
+/// Lance l'outil sur un fichier de ce contenu, précédé d'un fichier absent si demandé ; rend (adresses, erreurs, succès).
 fn extrait(nom: &[u8], contenu: &[u8], absent: Option<&str>) -> (Vec<String>, String, bool) {
     let fichier = Path::new(env!("CARGO_TARGET_TMPDIR")).join(OsStr::from_bytes(nom));
     fs::write(&fichier, contenu).unwrap();
     let sortie = Command::new(env!("CARGO_BIN_EXE_script12_email_extractor")).args(absent).arg(&fichier).output().unwrap();
     fs::remove_file(&fichier).unwrap();
-    let mut adresses: Vec<String> = String::from_utf8_lossy(&sortie.stdout).lines().map(String::from).collect();
-    adresses.sort();
+    let adresses = String::from_utf8_lossy(&sortie.stdout).lines().map(String::from).collect();
     (adresses, String::from_utf8_lossy(&sortie.stderr).into_owned(), sortie.status.success())
 }
 
