@@ -6,7 +6,8 @@ const USAGE: &str = "\
 Usage: exo10_remote_shell [adresse:port]
 Attend une connexion, sur 127.0.0.1:1338 par défaut, et ouvre un shell à qui envoie « root ».
 Ce mot n'est pas un vrai contrôle d'accès : contrairement au livre, qui écoute sur toutes
-les interfaces, il faut donner 0.0.0.0:1338 pour accepter les autres machines.";
+les interfaces, il faut donner 0.0.0.0:1338 pour accepter les autres machines.
+Une commande en cours peut survivre au départ du client.";
 
 // Comme os.execl dans le livre, le shell remplace l'outil : arrêter l'un arrête l'autre.
 #[cfg(unix)]
