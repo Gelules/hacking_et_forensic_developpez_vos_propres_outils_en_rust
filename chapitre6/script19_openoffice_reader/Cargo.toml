@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-zip = "2"
+zip = "9.10.1"
 regex = "1"
