@@ -13,14 +13,14 @@ const INFOZIP: &[u8] = b"PK\x03\x04\n\0\t\0\0\0\0\0!\\\xe5\xe8\xa2\\\x12\0\0\0\x
     PK\x01\x02\x1e\x03\n\0\t\0\0\0\0\0!\\\xe5\xe8\xa2\\\x12\0\0\0\x06\0\0\0\x05\0\0\0\0\0\0\0\0\0\0\0\xa4\x81\0\0\0\0a.txt\
     PK\x05\x06\0\0\0\0\x01\0\x01\x003\0\0\0E\0\0\0\0\0";
 
-/// Archive d'entrées (nom, mot de passe AES ou chaîne vide pour une entrée en clair).
+/// Archive d'entrées (nom, mot de passe AES ou chaîne vide pour une entrée en clair) ; « vide.txt » n'a pas de contenu.
 fn archive(entrees: &[(&str, &str)]) -> Vec<u8> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (nom, mdp) in entrees {
         let options = SimpleFileOptions::default();
         let options = if mdp.is_empty() { options } else { options.with_aes_encryption(AesMode::Aes256, mdp) };
         zip.start_file(*nom, options).unwrap();
-        zip.write_all(b"contenu").unwrap();
+        zip.write_all(if *nom == "vide.txt" { b"" } else { b"contenu" }).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
@@ -44,7 +44,8 @@ fn texte(octets: &[u8]) -> String {
 #[test]
 fn mot_puis_noms_non_utf8() {
     for nom in [&b"pinata"[..], b"pi\xf1ata"] {
-        let sortie = essaie(nom, INFOZIP, b"pinata\ncaf\xe9\npi\xf1ata\n");
+        // « mot599 » passe l'octet de contrôle de ZipCrypto : seul le CRC du contenu l'écarte.
+        let sortie = essaie(nom, INFOZIP, b"pinata\nmot599\ncaf\xe9\npi\xf1ata\n");
         assert!(sortie.stdout == b"password trouv\xc3\xa9: pi\xf1ata\n", "{}", texte(&[sortie.stdout, sortie.stderr].concat()));
         assert!(sortie.status.success());
     }
@@ -58,7 +59,7 @@ fn espaces_du_mot_conserves() {
 
 #[test]
 fn entree_fermee_a_ce_mot_sans_effet_sur_les_autres() {
-    let sortie = essaie(b"deux", &archive(&[("clair.txt", ""), ("un.txt", "bleu"), ("deux.txt", "rouge")]), b"vert\nbleu\nrouge\n");
+    let sortie = essaie(b"deux", &archive(&[("clair.txt", ""), ("vide.txt", "vert"), ("un.txt", "bleu"), ("deux.txt", "rouge")]), b"vert\nbleu\nrouge\n");
     assert_eq!(texte(&sortie.stdout), "password trouvé: bleu\n");
     assert!(texte(&sortie.stderr).contains("un.txt"), "l'entrée essayée n'est pas nommée");
 }
