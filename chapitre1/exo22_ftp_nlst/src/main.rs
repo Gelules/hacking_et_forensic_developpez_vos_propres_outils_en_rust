@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use suppaftp::{FtpStream, Mode, Status};
 
 #[cfg(test)]
@@ -13,17 +13,16 @@ fn run(address: &str, out: &mut impl Write) -> Result<(), Box<dyn Error>> {
     ftp.login("anonymous", "anonymous@")?;
     // nlst() décode en UTF-8 et altère les autres noms : on lit les octets.
     let (_, mut stream) = ftp.custom_data_command("NLST", &[Status::AboutToSend, Status::AlreadyOpen])?;
-    let mut list = Vec::new();
-    stream.read_to_end(&mut list)?;
+    let mut entries = Vec::new();
+    for line in BufReader::new(&mut stream).split(b'\n') {
+        let line = line?;
+        entries.push(line.strip_suffix(b"\r").unwrap_or(&line).to_vec());
+    }
     stream.finish()?;
-    let mut entries: Vec<&[u8]> = list
-        .split_inclusive(|&b| b == b'\n')
-        .map(|line| line.strip_suffix(b"\r\n").or(line.strip_suffix(b"\n")).unwrap_or(line))
-        .collect();
     entries.sort();
     writeln!(out, "{} entrées:", entries.len())?;
     for entry in entries {
-        out.write_all(entry)?;
+        out.write_all(&entry)?;
         writeln!(out)?;
     }
     ftp.quit()?;

@@ -29,7 +29,7 @@ fn serve(ip: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<Stri
                 "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
                 "NLST" => {
                     client.get_mut().write_all(b"150 liste\r\n").unwrap();
-                    let names = b"welcome.msg\r\n\xe9t\xe9.txt\r\npub\r\n avec espaces \r\n";
+                    let names = b"welcome.msg\r\n\xe9t\xe9.txt\r\npub\tvieux\r\npub\r\n avec espaces \r\n";
                     passive.accept().unwrap().0.write_all(names).unwrap();
                     ending.to_string()
                 }
@@ -48,7 +48,7 @@ fn counts_and_sorts_the_names_without_changing_them() {
         let (address, server) = serve(ip, "226 fini");
         let mut out = Vec::new();
         run(&address, &mut out).unwrap();
-        let expected = b"4 entr\xc3\xa9es:\n avec espaces \npub\nwelcome.msg\n\xe9t\xe9.txt\n";
+        let expected = b"5 entr\xc3\xa9es:\n avec espaces \npub\npub\tvieux\nwelcome.msg\n\xe9t\xe9.txt\n";
         assert!(out == expected, "{}", out.escape_ascii());
         assert_eq!(server.join().unwrap()[1], "PASS anonymous@");
     }
