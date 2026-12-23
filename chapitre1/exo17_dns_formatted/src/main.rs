@@ -1,7 +1,6 @@
-use hickory_resolver::config::{LookupIpStrategy, NameServerConfig, ResolveHosts, ResolverConfig};
-use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use hickory_resolver::net::NetError;
-use hickory_resolver::proto::rr::{Name, RData, Record, RecordType};
+use exo16_dns_authoritative::{demander, donnee, interroger, serveurs_de_noms, TYPES};
+use hickory_resolver::proto::rr::RecordType::{self, A, CNAME};
+use hickory_resolver::proto::rr::{Name, RData, Record};
 use hickory_resolver::proto::ProtoError;
 use hickory_resolver::system_conf::read_system_conf;
 use hickory_resolver::TokioResolver;
@@ -11,184 +10,24 @@ use std::error::Error;
 use std::io::{self, Write};
 use std::net::IpAddr;
 
-/// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-const TYPES: [RecordType; 8] = [
-    RecordType::CNAME,
-    RecordType::SOA,
-    RecordType::NS,
-    RecordType::A,
-    RecordType::AAAA,
-    RecordType::MX,
-    RecordType::PTR,
-    RecordType::TXT,
-];
-
-/// Rend un résolveur limité à ce serveur, s'il accepte de répondre au sujet de `nom`.
-async fn essayer(serveur: &NameServerConfig, nom: &Name) -> Result<TokioResolver, NetError> {
-    let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
-    let mut constructeur =
-        TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
-    let options = constructeur.options_mut();
-    // /etc/hosts n'est pas le DNS.
-    options.use_hosts_file = ResolveHosts::Never;
-    // Un serveur muet est abandonné après 5 s au lieu de 15.
-    options.attempts = 0;
-    // IPv4 d'abord : bien des machines n'ont pas d'IPv6 qui fonctionne.
-    options.ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
-    let resolveur = constructeur.build()?;
-    // Deux essais : un bon serveur échoue sur A quand l'alias mène à un domaine mort.
-    let essais = tokio::join!(
-        resolveur.lookup(nom.clone(), RecordType::A),
-        resolveur.lookup(nom.clone(), RecordType::CNAME),
-    );
-    match essais {
-        (Err(a), Err(cname)) if !a.is_no_records_found() && !cname.is_no_records_found() => Err(a),
-        _ => Ok(resolveur),
-    }
-}
-
-/// Premier serveur utilisable, dans l'ordre de la liste.
-/// Avec la liste entière, hickory en interrogerait deux à la fois et s'arrêterait au premier refus.
-async fn choisir(serveurs: &[NameServerConfig], nom: &Name) -> Option<TokioResolver> {
-    for serveur in serveurs {
-        match essayer(serveur, nom).await {
-            Ok(resolveur) => return Some(resolveur),
-            Err(e) => eprintln!("Serveur {} écarté: {e}", serveur.ip),
-        }
-    }
-    None
-}
-
-/// Remonte de domaine en domaine jusqu'à celui qui a ses propres serveurs de noms.
-/// Rend ces serveurs et les échecs rencontrés en route.
-async fn serveurs_de_noms(resolveur: &TokioResolver, nom: &Name) -> (Vec<Name>, Vec<String>) {
-    let mut echecs = Vec::new();
-    let mut domaine = nom.clone();
-    while !domaine.is_root() {
-        match resolveur.lookup(domaine.clone(), RecordType::NS).await {
-            Ok(reponse) => {
-                let machines: Vec<_> = reponse
-                    .answers()
-                    .iter()
-                    // La réponse pour un alias peut contenir les serveurs de sa cible.
-                    .filter(|r| r.name == domaine)
-                    .filter_map(|r| match &r.data {
-                        RData::NS(ns) => Some(ns.0.clone()),
-                        _ => None,
-                    })
-                    .collect();
-                if !machines.is_empty() {
-                    return (machines, echecs);
-                }
-            }
-            Err(e) if e.is_no_records_found() => {}
-            // Comme dans le livre, un échec n'empêche pas d'essayer le domaine parent.
-            Err(e) => echecs.push(format!("NS de {domaine}: {e}")),
-        }
-        domaine = domaine.base_name();
-    }
-    (Vec::new(), echecs)
-}
-
-/// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482).
-/// Rend les enregistrements trouvés et les types restés sans réponse.
-async fn releve(
-    resolveur: &TokioResolver,
-    nom: &Name,
-    types: &[RecordType],
-) -> (Vec<Record>, Vec<String>) {
-    let mut trouves = Vec::new();
-    let mut echecs = Vec::new();
-    for &genre in types {
-        match resolveur.lookup(nom.clone(), genre).await {
-            Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
-            Err(e) if e.is_no_records_found() => {}
-            Err(e) => echecs.push(format!("{genre}: {e}")),
-        }
-        if genre == RecordType::CNAME && !trouves.is_empty() {
-            break;
-        }
-    }
-    (trouves, echecs)
-}
-
-fn serveur(ip: IpAddr, port: u16) -> NameServerConfig {
-    let mut serveur = NameServerConfig::udp_and_tcp(ip);
-    for connexion in &mut serveur.connections {
-        connexion.port = port;
-    }
-    serveur
-}
-
-/// Interroge les serveurs de noms l'un après l'autre, jusqu'à celui qui a des enregistrements.
-/// Rend aussi les échecs qui ont pu cacher des enregistrements.
-async fn demander(
-    resolveur: &TokioResolver,
-    nom: &Name,
-    types: &[RecordType],
-    port: u16,
-) -> (Vec<Record>, Vec<String>) {
-    let (machines, mut echecs) = serveurs_de_noms(resolveur, nom).await;
-    if machines.is_empty() {
-        echecs.push("aucun serveur de noms".into());
-    }
-    for machine in machines {
-        let adresses: Vec<_> = match resolveur.lookup_ip(machine.clone()).await {
-            Ok(adresses) => adresses.iter().map(|ip| serveur(ip, port)).collect(),
-            Err(e) => {
-                eprintln!("Adresse de {machine} introuvable: {e}");
-                Vec::new()
-            }
-        };
-        let Some(direct) = choisir(&adresses, nom).await else {
-            echecs.push(format!("{machine} injoignable"));
-            continue;
-        };
-        let (trouves, manques) = releve(&direct, nom, types).await;
-        if !trouves.is_empty() {
-            return (trouves, manques);
-        }
-        echecs.extend(manques);
-    }
-    (Vec::new(), echecs)
-}
-
 fn ligne(numero: usize, enregistrement: &Record) -> String {
-    let (libelle, donnee) = match &enregistrement.data {
-        RData::A(ip) => ("adresse IP:", ip.to_string()),
-        RData::AAAA(ip) => ("adresse IP:", ip.to_string()),
-        RData::PTR(nom) => ("nom d'hôte:", nom.to_string()),
-        RData::CNAME(nom) => ("Alias pour:", nom.to_string()),
-        RData::NS(nom) => ("Serveur de noms:", nom.to_string()),
-        RData::MX(mx) => (
-            "Serveur Mail:",
-            format!("{}, priorité {}", mx.exchange, mx.preference),
-        ),
-        RData::SOA(soa) => (
-            "Autorité de départ:",
-            [
-                String::new(),
-                soa.mname.to_string(),
-                soa.rname.to_string(),
-                format!("serial {}", soa.serial),
-                format!("refresh {} s", soa.refresh),
-                format!("retry {} s", soa.retry),
-                format!("expire {} s", soa.expire),
-                format!("minimum {} s", soa.minimum),
-            ]
-            .join("\n      "),
-        ),
-        // Un TXT contient des octets quelconques : les échapper n'en perd aucun.
-        RData::TXT(txt) => (
-            "Data:",
-            txt.txt_data
-                .iter()
-                .map(|chaine| format!("\"{}\"", chaine.escape_ascii()))
-                .collect::<Vec<_>>()
-                .join(" ")
-                .replace("\\'", "'"),
-        ),
-        autre => ("Data:", autre.to_string()),
+    let libelle = match &enregistrement.data {
+        RData::A(_) | RData::AAAA(_) => "adresse IP:",
+        RData::PTR(_) => "nom d'hôte:",
+        RData::CNAME(_) => "Alias pour:",
+        RData::NS(_) => "Serveur de noms:",
+        RData::MX(_) => "Serveur Mail:",
+        RData::SOA(_) => "Autorité de départ:",
+        _ => "Data:",
+    };
+    let donnee = match &enregistrement.data {
+        RData::MX(mx) => format!("{}, priorité {}", mx.exchange, mx.preference),
+        RData::SOA(soa) => format!(
+            "\n{}\n{}\nserial {}\nrefresh {} s\nretry {} s\nexpire {} s\nminimum {} s",
+            soa.mname, soa.rname, soa.serial, soa.refresh, soa.retry, soa.expire, soa.minimum
+        )
+        .replace('\n', "\n      "),
+        _ => donnee(enregistrement),
     };
     let genre = enregistrement.record_type().to_string();
     format!("{numero:<2} {genre:<5} {libelle:<12} {donnee}")
@@ -198,8 +37,8 @@ fn ligne(numero: usize, enregistrement: &Record) -> String {
 fn suite(enregistrement: &Record) -> Option<(Name, &'static [RecordType])> {
     let (nom, types): (_, &[RecordType]) = match &enregistrement.data {
         // Avec A seul, hickory poursuivrait un alias auprès de ce serveur, qui refuse les autres zones.
-        RData::NS(nom) => (&nom.0, &[RecordType::CNAME, RecordType::A]),
-        RData::MX(mx) => (&mx.exchange, &[RecordType::CNAME, RecordType::A]),
+        RData::NS(nom) => (&nom.0, &[CNAME, A]),
+        RData::MX(mx) => (&mx.exchange, &[CNAME, A]),
         RData::CNAME(nom) => (&nom.0, &TYPES),
         RData::PTR(nom) => (&nom.0, &TYPES),
         _ => return None,
@@ -230,7 +69,16 @@ async fn explorer(
         writeln!(sortie, "{}", "-".repeat(77))?;
         writeln!(sortie, "Résultats pour {nom} ({portee})\n")?;
 
-        let (trouves, echecs) = demander(resolveur, &nom, types, port).await;
+        let (machines, mut echecs) = serveurs_de_noms(resolveur, &nom).await;
+        if machines.is_empty() {
+            echecs.push("aucun serveur de noms".into());
+        }
+        let (trouves, manques) = demander(resolveur, &machines, &nom, types, port).await;
+        // Un échec en route ne compte pas si des enregistrements sont trouvés.
+        if !trouves.is_empty() {
+            echecs.clear();
+        }
+        echecs.extend(manques);
         for (i, enregistrement) in trouves.iter().enumerate() {
             writeln!(sortie, "{}", ligne(i + 1, enregistrement))?;
             file.extend(suite(enregistrement));
@@ -254,7 +102,7 @@ fn nom_dns(texte: &str) -> Result<Name, ProtoError> {
         Ok(ip) => Name::from(ip),
         Err(_) => texte.parse()?,
     };
-    // Sinon le domaine de recherche de resolv.conf serait essayé aussi.
+    // Les noms reçus sont complets : sans cela, les serveurs de `nom` lui-même seraient ignorés.
     nom.set_fqdn(true);
     Ok(nom)
 }
@@ -262,9 +110,7 @@ fn nom_dns(texte: &str) -> Result<Name, ProtoError> {
 async fn chercher(host: &str) -> Result<bool, Box<dyn Error>> {
     let nom = nom_dns(host)?;
     let (config, _) = read_system_conf()?;
-    let resolveur = choisir(config.name_servers(), &nom)
-        .await
-        .ok_or("aucun serveur DNS utilisable")?;
+    let (resolveur, ..) = interroger(config.name_servers(), &nom, &[CNAME, A]).await?;
     Ok(explorer(&resolveur, nom, 53, &mut io::stdout()).await?)
 }
 
@@ -282,6 +128,7 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use exo16_dns_authoritative::serveur;
     use hickory_resolver::proto::op::{Message, OpCode, ResponseCode};
     use std::net::{Ipv4Addr, UdpSocket};
     use std::thread;
@@ -367,7 +214,7 @@ mod tests {
 
         let mut sortie = Vec::new();
         let nom = nom_dns(nom).unwrap();
-        let resolveur = choisir(&serveurs, &nom).await.unwrap();
+        let (resolveur, ..) = interroger(&serveurs, &nom, &[CNAME, A]).await.unwrap();
         let complet = explorer(&resolveur, nom, autorite, &mut sortie).await;
         (complet.unwrap(), String::from_utf8(sortie).unwrap())
     }
