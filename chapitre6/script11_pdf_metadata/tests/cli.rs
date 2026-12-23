@@ -6,6 +6,7 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
+use std::thread;
 
 const ENI: &[u8] = b"<</Author(Editions ENI)>>";
 
@@ -51,15 +52,22 @@ fn encrypted(pdf: &[u8], user_password: &str) -> Vec<u8> {
     out
 }
 
-/// Analyse un dossier qui contient `files`. Rend les lignes affichées, triées, les messages d'erreur
-/// et le code de sortie.
+/// Analyse un dossier qui contient `files`, dont `tube.pdf` est un tube nommé. Rend les lignes
+/// affichées, triées, les messages d'erreur et le code de sortie.
 fn scan(test: &str, files: &[(&str, Vec<u8>)]) -> (Vec<String>, String, Option<i32>) {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("script11_{test}"));
     let _ = fs::remove_dir_all(&root);
     let dir = root.join(OsStr::from_bytes(b"\xe9t\xe9"));
     fs::create_dir_all(&dir).unwrap();
     for (name, content) in files {
-        fs::write(dir.join(name), content).unwrap();
+        let (file, content) = (dir.join(name), content.clone());
+        if *name == "tube.pdf" {
+            // Un écrivain attend au bout du tube : un outil qui le lirait y trouverait le PDF.
+            assert!(Command::new("mkfifo").arg(&file).status().unwrap().success());
+            thread::spawn(move || fs::write(file, content));
+        } else {
+            fs::write(file, content).unwrap();
+        }
     }
     let out = Command::new(env!("CARGO_BIN_EXE_script11_pdf_metadata"))
         .arg(&dir)
@@ -106,6 +114,7 @@ fn signale_les_pdf_non_verifies_et_continue() {
         ("mot_de_passe.pdf", encrypted(&whole, "secret")),
         ("coupe.pdf", whole[..whole.len() / 2].to_vec()),
         ("texte.pdf", b"pas un PDF".to_vec()),
+        ("tube.pdf", whole.clone()),
     ];
     let (lines, stderr, code) = scan("defauts", &[&bad[..], &[("entier.pdf", whole)]].concat());
     assert_eq!(lines, ["entier.pdf-6 pages"], "{stderr}");

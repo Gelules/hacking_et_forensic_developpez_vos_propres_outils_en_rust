@@ -27,6 +27,10 @@ fn check(path: &Path) -> Result<(), Box<dyn Error>> {
     if !name.contains(".pdf") || path.is_dir() {
         return Ok(());
     }
+    // Lire un tube nommé ou un périphérique pourrait ne jamais finir.
+    if !path.metadata()?.is_file() {
+        return Err("pas un fichier ordinaire".into());
+    }
 
     let doc = Document::load(path)?;
     if doc.is_encrypted() {
