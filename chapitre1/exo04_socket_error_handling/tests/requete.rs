@@ -24,7 +24,8 @@ fn serve() -> (u16, JoinHandle<Vec<u8>>) {
             stream.read_exact(&mut byte).unwrap();
             request.push(byte[0]);
         }
-        stream.write_all(b"HTTP/1.0 200 OK\r\n\r\ncaf\xe9").unwrap();
+        // Sans retour à la ligne, la sortie standard retient ces octets jusqu'à flush().
+        stream.write_all(b"caf\xe9").unwrap();
         request
     });
     (port, server)
@@ -42,9 +43,9 @@ fn demande_le_fichier_au_serveur_sans_toucher_au_fichier_local() {
     fs::remove_dir_all(&dir).unwrap();
 
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let request = server.join().unwrap();
-    assert!(request.starts_with(b"GET index.html HTTP/1.0\r\n"), "{}", request.escape_ascii());
-    assert_eq!(output.stdout, b"HTTP/1.0 200 OK\r\n\r\ncaf\xe9");
+    let request = server.join().unwrap().escape_ascii().to_string();
+    assert_eq!(request, r"GET index.html HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n");
+    assert_eq!(output.stdout, b"caf\xe9");
     assert_eq!(local, "contenu local");
 }
 
@@ -57,8 +58,8 @@ fn envoie_tel_quel_un_nom_qui_n_est_pas_en_utf8() {
     let output = tool(port, OsStr::from_bytes(b"/caf\xe9.html")).output().unwrap();
 
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let request = server.join().unwrap();
-    assert!(request.starts_with(b"GET /caf\xe9.html HTTP/1.0\r\n"), "{}", request.escape_ascii());
+    let request = server.join().unwrap().escape_ascii().to_string();
+    assert_eq!(request, r"GET /caf\xe9.html HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n");
 }
 
 #[test]
