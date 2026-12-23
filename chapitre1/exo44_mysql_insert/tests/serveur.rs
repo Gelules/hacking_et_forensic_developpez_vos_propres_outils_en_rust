@@ -1,4 +1,4 @@
-//! Le test ignoré exige un serveur jetable, dont il change un moment le réglage global autocommit :
+//! Les tests ignorés exigent un serveur jetable, dont l'un change un moment le réglage global autocommit :
 //! MYSQL_URL=mysql://root:python@127.0.0.1 cargo test -p exo44_mysql_insert -- --ignored
 
 use mysql::prelude::Queryable;
@@ -31,6 +31,26 @@ fn insertion_validee_et_toutes_les_lignes_affichees() {
     assert!(sortie.status.success(), "{sortie:?}");
     assert_eq!(sortie.stdout, b"1 FaSm\n2 NULL\n3 \xe9t\xe9\n4 Serge\n", "{sortie:?}");
     assert_eq!(serge, [4], "ligne absente pour une autre session");
+}
+
+#[test]
+#[ignore = "exige un serveur, voir MYSQL_URL en tête de fichier"]
+fn id_de_tout_type_affiche() {
+    let url = std::env::var("MYSQL_URL").expect("MYSQL_URL");
+    let mut admin = Conn::new(format!("{url}/?prefer_socket=false").as_str()).unwrap();
+    admin.query_drop(
+        "CREATE DATABASE exo44_id; CREATE TABLE exo44_id.USER(id varchar(36), pseudo text);
+         INSERT INTO exo44_id.USER VALUES ('123e4567-e89b-12d3-a456-426614174000', 'FaSm')",
+    ).unwrap();
+    let sortie = Command::new(env!("CARGO_BIN_EXE_exo44_mysql_insert")).arg(format!("{url}/exo44_id")).output();
+    admin.query_drop("DROP DATABASE exo44_id").unwrap();
+
+    let sortie = sortie.unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&sortie.stdout),
+        "123e4567-e89b-12d3-a456-426614174000 FaSm\nNULL Serge\n",
+        "{sortie:?}"
+    );
 }
 
 #[test]

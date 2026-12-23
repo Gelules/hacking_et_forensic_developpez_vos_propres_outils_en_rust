@@ -11,12 +11,11 @@ fn main() {
     // sinon mysql quitte 127.0.0.1 pour la socket locale, celle d'un autre serveur si le port mène à un conteneur
     let opts = OptsBuilder::from_opts(opts).ip_or_hostname(Some(host)).prefer_socket(false);
     let mut conn = Conn::new(opts).expect("Connexion impossible");
-    conn.exec_drop("INSERT INTO USER(pseudo) VALUE(?)", ("Serge",)).unwrap();
+    conn.query_drop("INSERT INTO USER(pseudo) VALUE('Serge')").unwrap();
     conn.query_drop("COMMIT").unwrap();
-    let rows: Vec<(i32, Option<Vec<u8>>)> = conn.query("SELECT id, pseudo FROM USER").unwrap();
-    for (id, pseudo) in &rows {
-        print!("{id} ");
-        stdout().write_all(pseudo.as_deref().unwrap_or(b"NULL")).unwrap();
-        println!();
+    let rows: Vec<(Option<Vec<u8>>, _)> = conn.query("SELECT id, pseudo FROM USER").unwrap();
+    for (id, pseudo) in rows {
+        let [id, pseudo] = [id, pseudo].map(|value| value.unwrap_or(b"NULL".into()));
+        stdout().write_all(&[&id[..], b" ", &pseudo, b"\n"].concat()).unwrap();
     }
 }
