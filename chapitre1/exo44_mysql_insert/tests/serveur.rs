@@ -1,16 +1,18 @@
-//! Test sur un serveur jetable, dont il change un moment le réglage global autocommit :
+//! Le test ignoré exige un serveur jetable, dont il change un moment le réglage global autocommit :
 //! MYSQL_URL=mysql://root:python@127.0.0.1 cargo test -p exo44_mysql_insert -- --ignored
 
 use mysql::prelude::Queryable;
 use mysql::Conn;
-use std::process::Command;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener};
+use std::process::{Command, Stdio};
 
 #[test]
 #[ignore = "exige un serveur, voir MYSQL_URL en tête de fichier"]
 fn insertion_validee_et_toutes_les_lignes_affichees() {
     let url = std::env::var("MYSQL_URL").expect("MYSQL_URL");
     let (_, serveur) = url.split_once('@').unwrap();
-    let mut admin = Conn::new(url.as_str()).unwrap();
+    let mut admin = Conn::new(format!("{url}/?prefer_socket=false").as_str()).unwrap();
     admin.query_drop(
         "CREATE DATABASE exo44; USE exo44; CREATE USER exo44 IDENTIFIED BY 'essai' WITH MAX_USER_CONNECTIONS 1;
          GRANT ALL ON exo44.* TO exo44;
@@ -29,4 +31,23 @@ fn insertion_validee_et_toutes_les_lignes_affichees() {
     assert!(sortie.status.success(), "{sortie:?}");
     assert_eq!(sortie.stdout, b"1 FaSm\n2 NULL\n3 \xe9t\xe9\n4 Serge\n", "{sortie:?}");
     assert_eq!(serge, [4], "ligne absente pour une autre session");
+}
+
+#[test]
+fn reste_sur_le_serveur_de_l_url() {
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut outil = Command::new(env!("CARGO_BIN_EXE_exo44_mysql_insert"))
+        .arg(format!("mysql://root@{}/python_db?max_allowed_packet=1024", ecoute.local_addr().unwrap()))
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut flux = ecoute.accept().unwrap().0;
+    // accueil d'un serveur MySQL et connexion acceptée, puis plus aucune réponse
+    flux.write_all(&[&b"\x22\0\0\0\x0a5\0"[..], &[0; 14], b"\x02", &[0; 16], b"\x07\0\0\x02\0\0\0\x02\0\0\0"].concat()).unwrap();
+    flux.shutdown(Shutdown::Write).unwrap();
+    let mut recu = vec![];
+    flux.read_to_end(&mut recu).unwrap();
+    outil.wait().unwrap();
+    // sinon mysql demande d'abord @@socket, pour passer à la socket locale de ce chemin
+    assert!(String::from_utf8_lossy(&recu).contains("INSERT INTO USER"), "{}", recu.escape_ascii());
 }
