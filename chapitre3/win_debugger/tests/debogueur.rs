@@ -3,12 +3,24 @@
 #![cfg(windows)]
 
 use std::env::current_exe;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::ffi::{c_char, c_int};
+use std::io::{BufRead, BufReader, Lines, Read, Write};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::EXCEPTION_ACCESS_VIOLATION;
+use windows::core::s;
+use windows::Win32::Foundation::*;
 use windows::Win32::System::Diagnostics::Debug::*;
+use windows::Win32::System::LibraryLoader::*;
+
+type Printf = unsafe extern "C" fn(*const c_char, ...) -> c_int;
+
+/// Une variable seule dans sa page : rien d'autre ne touche la page surveillée.
+#[repr(align(4096))]
+struct Page(AtomicU32);
+static ECRITE: Page = Page(AtomicU32::new(0));
+static GARDEE: Page = Page(AtomicU32::new(0));
 
 /// Le programme débogué : la variable CIBLE choisit ce qu'il fait.
 #[test]
@@ -25,36 +37,114 @@ fn cible() {
             drop(relance("silencieuse").spawn().unwrap());
         }
         "plantage" => plante(),
-        "exception gérée" => {
-            unsafe { AddVectoredExceptionHandler(1, Some(gestionnaire)) };
+        "exceptions gérées" => unsafe {
+            AddVectoredExceptionHandler(1, Some(gere));
+            RaiseException(EXCEPTION_SINGLE_STEP.0 as u32, 0, None);
+            RaiseException(EXCEPTION_GUARD_PAGE.0 as u32, 0, None);
             plante();
+        },
+        "présence" => println!("cible : débogueur présent : {}", debogueur_present()),
+        // boucle_printf.py (p. 155), qui attend le débogueur et finit
+        "boucle" => {
+            let printf = affiche_les_adresses();
+            attend(debogueur_present);
+            for i in 0..4 {
+                // wine se bloque si un registre de débogage se déclenche pendant un autre événement
+                sleep(Duration::from_millis(200));
+                utilise_tout(printf, i);
+            }
+            println!("cible : fin");
+        }
+        "foule" => {
+            let printf = affiche_les_adresses();
+            std::thread::scope(|threads| {
+                for _ in 0..8 {
+                    threads.spawn(|| {
+                        attend(debogueur_present);
+                        for _ in 0..100_000 {
+                            assert_eq!(unsafe { printf(c"".as_ptr()) }, 0);
+                        }
+                    });
+                }
+            });
+            println!("cible : fin");
         }
         "attachée" => {
-            attend_debogueur(true);
+            affiche_les_adresses();
+            attend(debogueur_present);
             println!("cible : attachée");
-            attend_debogueur(false);
-            println!("cible : libre");
+            attend(|| !debogueur_present());
+            println!("cible : fin");
+        }
+        // Ne touche aux points d'arrêt qu'une fois le débogueur parti
+        "piégée" => {
+            let printf = affiche_les_adresses();
+            attend(|| unsafe { (printf as *const u8).read_volatile() } == 0xCC);
+            println!("cible : attachée");
+            attend(|| !debogueur_present());
+            utilise_tout(printf, 0);
+            println!("cible : fin");
+        }
+        "abandonnée" => {
+            let printf = affiche_les_adresses();
+            std::io::stdin().read_line(&mut String::new()).unwrap();
+            utilise_tout(printf, 0);
+            println!("cible : fin");
         }
         _ => {}
     }
+}
+
+fn debogueur_present() -> bool {
+    unsafe { IsDebuggerPresent() }.as_bool()
 }
 
 fn plante() {
     unsafe { (0x10 as *mut u8).write_volatile(0) };
 }
 
-unsafe extern "system" fn gestionnaire(exception: *mut EXCEPTION_POINTERS) -> i32 {
-    if (*(*exception).ExceptionRecord).ExceptionCode == EXCEPTION_ACCESS_VIOLATION {
-        println!("cible : exception gérée");
+unsafe extern "system" fn gere(exception: *mut EXCEPTION_POINTERS) -> i32 {
+    let code = (*(*exception).ExceptionRecord).ExceptionCode;
+    println!("cible : exception {:08x} gérée", code.0);
+    if code == EXCEPTION_ACCESS_VIOLATION {
         std::process::exit(0);
+    }
+    EXCEPTION_CONTINUE_EXECUTION
+}
+
+/// Une exception due à un point d'arrêt ne doit jamais parvenir à la cible.
+unsafe extern "system" fn refuse(exception: *mut EXCEPTION_POINTERS) -> i32 {
+    let code = (*(*exception).ExceptionRecord).ExceptionCode;
+    if [EXCEPTION_SINGLE_STEP, EXCEPTION_GUARD_PAGE].contains(&code) {
+        println!("cible : exception {:08x} inattendue", code.0);
+        std::process::exit(1);
     }
     EXCEPTION_CONTINUE_SEARCH
 }
 
-fn attend_debogueur(present: bool) {
+fn affiche_les_adresses() -> Printf {
+    let printf: Printf = unsafe {
+        AddVectoredExceptionHandler(1, Some(refuse));
+        let msvcrt = LoadLibraryA(s!("msvcrt.dll")).unwrap();
+        std::mem::transmute(GetProcAddress(msvcrt, s!("printf")).unwrap())
+    };
+    println!("{:p} {:p} {:p}", printf, &ECRITE, &GARDEE);
+    printf
+}
+
+fn utilise_tout(printf: Printf, i: u32) {
+    let ecrits = unsafe { printf(c"iteration %d de la boucle\n".as_ptr(), i) };
+    assert_eq!(ecrits, 25, "printf ne s'est pas exécuté normalement");
+    for variable in [&ECRITE, &GARDEE] {
+        variable.0.store(i, Ordering::Relaxed);
+        assert_eq!(variable.0.load(Ordering::Relaxed), i);
+    }
+}
+
+fn attend(condition: impl Fn() -> bool) {
     let debut = Instant::now();
-    while unsafe { IsDebuggerPresent() }.as_bool() != present {
-        assert!(debut.elapsed() < Duration::from_secs(10), "débogueur attendu : {present}");
+    while !condition() {
+        assert!(debut.elapsed().as_secs() < 10, "la cible attend en vain");
         sleep(Duration::from_millis(5));
     }
 }
@@ -84,7 +174,7 @@ fn termine(mut programme: Child) -> (String, String, i32) {
         if let Some(statut) = programme.try_wait().unwrap() {
             break statut.code().unwrap();
         }
-        if debut.elapsed() > Duration::from_secs(20) {
+        if debut.elapsed().as_secs() > 20 {
             programme.kill().unwrap();
             panic!("le programme ne s'arrête pas");
         }
@@ -93,66 +183,140 @@ fn termine(mut programme: Child) -> (String, String, i32) {
     (sortie.join().unwrap(), erreurs.join().unwrap(), code)
 }
 
-fn debogueur(args: &[&str], cible: &str) -> Command {
-    let mut commande = Command::new(env!("CARGO_BIN_EXE_win_debugger"));
-    commande.args(args).env("CIBLE", cible);
-    commande.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    commande
+/// Lance le débogueur sur `sujet`, les mots de `points` étant séparés par des espaces.
+fn debogue(mode: &str, sujet: &str, points: &str, cible: &str) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_win_debugger"))
+        .args([mode, sujet])
+        .args(points.split_whitespace())
+        .env("CIBLE", cible)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
 }
 
 /// Débogue la cible créée jusqu'à sa fin ; rend la sortie commune du débogueur et de la cible.
-fn cree(cible: &str) -> String {
-    let commande = format!("\"{}\" {}", current_exe().unwrap().display(), ROLE.join(" "));
-    let (sortie, erreurs, code) = termine(debogueur(&["create", &commande], cible).spawn().unwrap());
+fn cree(cible: &str, points: &str) -> String {
+    let exe = current_exe().unwrap();
+    let commande = format!("\"{}\" {}", exe.display(), ROLE.join(" "));
+    let (sortie, erreurs, code) = termine(debogue("create", &commande, points, cible));
     assert_eq!(code, 0, "{sortie}{erreurs}");
     sortie
 }
 
+/// Une cible déjà lancée, à laquelle s'attacher.
+struct Cible {
+    processus: Child,
+    lignes: Lines<BufReader<ChildStdout>>,
+    printf: usize,
+    ecrite: String,
+    gardee: String,
+}
+
+impl Cible {
+    fn lance(role: &str) -> Self {
+        let mut processus = relance(role)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lignes = BufReader::new(processus.stdout.take().unwrap()).lines();
+        let adresses = lignes.find(|ligne| ligne.as_ref().unwrap().starts_with("0x"));
+        let adresses = adresses.unwrap().unwrap();
+        let [printf, ecrite, gardee] = adresses.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{adresses}");
+        };
+        Self {
+            processus,
+            lignes,
+            printf: usize::from_str_radix(&printf[2..], 16).unwrap(),
+            ecrite: ecrite.into(),
+            gardee: gardee.into(),
+        }
+    }
+
+    fn attache(&self, points: &str) -> Child {
+        debogue("attach", &self.processus.id().to_string(), points, "")
+    }
+
+    fn affiche(&mut self, message: &str) {
+        let trouve = self.lignes.any(|ligne| ligne.unwrap() == message);
+        assert!(trouve, "la cible n'a pas affiché « {message} »");
+    }
+
+    fn finit(mut self) {
+        // « abandonnée » n'attend que cela
+        drop(self.processus.stdin.take());
+        self.affiche("cible : fin");
+        assert!(self.processus.wait().unwrap().success());
+    }
+
+    /// Attache le débogueur jusqu'au bout ; rend sa sortie, ses erreurs et son code.
+    fn attache_et_finit(self, points: &str) -> (String, String, i32) {
+        let resultat = termine(self.attache(points));
+        self.finit();
+        resultat
+    }
+}
+
 #[test]
 fn affiche_les_registres_du_processus_cree() {
-    let sortie = cree("");
+    let sortie = cree("", "");
     for registre in ["RIP", "RSP", "RBP", "RAX", "RBX", "RCX", "RDX"] {
-        assert!(sortie.contains(&format!("{registre}: 0x")), "{registre} absent : {sortie}");
+        let ligne = format!("{registre}: 0x");
+        assert!(sortie.contains(&ligne), "{registre} absent : {sortie}");
     }
     assert!(!sortie.contains("RIP: 0x0000000000000000"), "{sortie}");
 }
 
 #[test]
 fn attend_une_cible_silencieuse() {
-    let sortie = cree("silencieuse");
+    let sortie = cree("silencieuse", "");
     assert!(sortie.contains("cible : fin"), "{sortie}");
 }
 
 #[test]
 fn suit_les_processus_fils_jusqu_au_dernier() {
-    let sortie = cree("famille");
+    let sortie = cree("famille", "");
     assert!(sortie.contains("cible : fin"), "{sortie}");
 }
 
 #[test]
-fn rend_a_la_cible_une_exception_qu_elle_gere() {
-    let sortie = cree("exception gérée");
-    assert!(sortie.contains("cible : exception gérée"), "{sortie}");
+fn rend_a_la_cible_les_exceptions_qu_elle_gere() {
+    let sortie = cree("exceptions gérées", "");
+    for code in ["80000004", "80000001", "c0000005"] {
+        let ligne = format!("cible : exception {code} gérée");
+        assert!(sortie.contains(&ligne), "{ligne} : {sortie}");
+    }
 }
 
 #[test]
 fn signale_un_plantage_puis_s_arrete() {
-    let sortie = cree("plantage");
+    let sortie = cree("plantage", "");
     // Première puis seconde chance
     assert_eq!(sortie.matches("-> Access violation").count(), 2, "{sortie}");
 }
 
 #[test]
 fn un_lancement_ou_un_attachement_impossible_est_une_erreur() {
-    for (args, motif) in [
-        (["create", r"C:\absent.exe"], "0x80070002"),
-        (["attach", "4294967292"], "0x80070057"),
-        (["attach", "abc"], "Usage"),
-        (["autre", ""], "Usage"),
+    let cmd_32_bits = r"C:\Windows\SysWOW64\cmd.exe /c exit";
+    for (mode, sujet, points, motif) in [
+        ("create", r"C:\absent.exe", "", "0x80070002"),
+        ("attach", "4294967292", "", "0x80070057"),
+        ("attach", "abc", "", "Usage"),
+        ("autre", "", "", "Usage"),
+        ("create", "x.exe", "bp", "Usage"),
+        ("create", "x.exe", "bp printf", "Usage"),
+        ("create", "x.exe", "hw 0x10 4 x", "Usage"),
+        ("create", "x.exe", "hw 0x10 3 w", "Usage"),
+        ("create", "x.exe", "mem 0x10 0", "Usage"),
+        ("create", cmd_32_bits, "bp kernel32.dll!Beep", "64 bits"),
     ] {
-        let (sortie, erreurs, code) = termine(debogueur(&args, "").spawn().unwrap());
-        assert!(erreurs.contains(motif), "{args:?} : {sortie}{erreurs}");
-        assert_ne!(code, 0, "{args:?}");
+        let (sortie, erreurs, code) = termine(debogue(mode, sujet, points, ""));
+        let essai = format!("{mode} {sujet} {points}");
+        assert!(erreurs.contains(motif), "{essai} : {sortie}{erreurs}");
+        assert_ne!(code, 0, "{essai}");
     }
 }
 
@@ -161,33 +325,115 @@ fn lance_un_programme_au_chemin_accentue() {
     let copie = std::env::temp_dir().join(format!("débogué_{}.exe", std::process::id()));
     std::fs::copy(current_exe().unwrap(), &copie).unwrap();
     let commande = format!("\"{}\" {}", copie.display(), ROLE.join(" "));
-    let (sortie, erreurs, _) = termine(debogueur(&["create", &commande], "").spawn().unwrap());
+    let (sortie, erreurs, _) = termine(debogue("create", &commande, "", ""));
     std::fs::remove_file(copie).unwrap();
     assert!(sortie.contains("Process exited"), "{sortie}{erreurs}");
 }
 
-/// Attache le débogueur à une cible, qui doit survivre à la fin du débogueur provoquée par `quitte`.
-fn attache_puis(quitte: impl FnOnce(Child)) {
-    let mut cible = relance("attachée").stdout(Stdio::piped()).spawn().unwrap();
-    let mut lignes = BufReader::new(cible.stdout.take().unwrap()).lines().map(Result::unwrap);
-    let pid = cible.id().to_string();
-    let debogueur = debogueur(&["attach", &pid], "").stdin(Stdio::piped()).spawn().unwrap();
-    assert!(lignes.any(|ligne| ligne == "cible : attachée"));
-    quitte(debogueur);
-    assert!(lignes.any(|ligne| ligne == "cible : libre"));
-    assert!(cible.wait().unwrap().success());
+/// mon_test5.py (p. 155)
+#[test]
+fn point_d_arret_logiciel_sur_printf() {
+    let cible = Cible::lance("boucle");
+    let arret = format!("addr=0x{:016x}\n  -> Point d'arrêt logiciel", cible.printf);
+    let (sortie, erreurs, code) = cible.attache_et_finit("bp msvcrt.dll!printf");
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    assert_eq!(sortie.matches(&arret).count(), 1, "{arret} : {sortie}");
+}
+
+/// mon_test6.py (p. 157) ; DR0 est pris par une fonction que la cible n'appelle pas.
+#[test]
+fn point_d_arret_materiel_sur_printf() {
+    let cible = Cible::lance("boucle");
+    let adresse = format!("addr=0x{:016x}", cible.printf);
+    let arret = format!("{adresse}\n  -> Point d'arrêt matériel DR1 atteint");
+    let (sortie, erreurs, code) =
+        cible.attache_et_finit("hw kernel32.dll!Beep 1 x hw msvcrt.dll!printf 1 x");
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    assert_eq!(sortie.matches(&arret).count(), 1, "{arret} : {sortie}");
+    assert_eq!(sortie.matches("atteint").count(), 1, "{sortie}");
 }
 
 #[test]
-fn entree_detache_la_cible() {
-    attache_puis(|mut debogueur| {
-        debogueur.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
-        let (sortie, erreurs, code) = termine(debogueur);
-        assert_eq!(code, 0, "{sortie}{erreurs}");
-    });
+fn point_d_arret_materiel_en_ecriture() {
+    let cible = Cible::lance("boucle");
+    let point = format!("hw {} 4 w", cible.ecrite);
+    let (sortie, erreurs, code) = cible.attache_et_finit(&point);
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    let arret = "  -> Point d'arrêt matériel DR0 atteint";
+    assert_eq!(sortie.matches(arret).count(), 1, "{sortie}{erreurs}");
+}
+
+#[test]
+fn point_d_arret_memoire() {
+    let cible = Cible::lance("boucle");
+    let gardee = cible.gardee.clone();
+    let (sortie, erreurs, code) = cible.attache_et_finit(&format!("mem {gardee} 4"));
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    let arret = format!("  -> Page de garde : accès à 0x{:0>16}", &gardee[2..]);
+    assert_eq!(sortie.matches(&arret).count(), 1, "{arret} : {sortie}");
+}
+
+/// Le premier arrêt retire le point d'arrêt, que les autres threads ont déjà pu atteindre.
+#[test]
+fn plusieurs_threads_atteignent_le_meme_point_d_arret() {
+    let cible = Cible::lance("foule");
+    let (sortie, erreurs, code) = cible.attache_et_finit("bp msvcrt.dll!printf");
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    assert!(sortie.contains("logiciel atteint"), "{sortie}{erreurs}");
+}
+
+/// À la création, les threads n'existent pas encore quand les points d'arrêt sont posés.
+#[test]
+fn points_d_arret_dans_un_programme_cree() {
+    for (points, arret) in [
+        ("bp kernel32.dll!IsDebuggerPresent", "logiciel atteint"),
+        ("hw kernel32.dll!IsDebuggerPresent 1 x", "DR0 atteint"),
+    ] {
+        let sortie = cree("présence", points);
+        assert_eq!(sortie.matches(arret).count(), 1, "{sortie}");
+        let reponse = "cible : débogueur présent : true";
+        assert!(sortie.contains(reponse), "{sortie}");
+    }
+}
+
+#[test]
+fn un_point_d_arret_impossible_est_une_erreur_sans_effet_sur_la_cible() {
+    // Il n'y a que quatre registres d'adresse ; le point d'arrêt logiciel déjà posé doit être retiré
+    let trop = "bp msvcrt.dll!printf".to_string() + &" hw msvcrt.dll!printf 1 x".repeat(5);
+    for (points, motif) in [
+        ("bp msvcrt.dll!absente", "msvcrt.dll!absente"),
+        ("bp winhttp.dll!WinHttpOpen", "winhttp.dll!WinHttpOpen"),
+        ("bp 0x10", "0x10"),
+        ("mem 0x10 4", "0x10"),
+        ("hw 0x11 4 w", "0x11"),
+        (&trop, "DR0 à DR3"),
+    ] {
+        let cible = Cible::lance("abandonnée");
+        let (sortie, erreurs, code) = cible.attache_et_finit(points);
+        assert!(erreurs.contains(motif), "{points} : {sortie}{erreurs}");
+        assert_ne!(code, 0, "{points}");
+        assert!(!sortie.contains("atteint"), "{points} : {sortie}");
+    }
+}
+
+#[test]
+fn entree_detache_la_cible_et_retire_les_points_d_arret() {
+    let mut cible = Cible::lance("piégée");
+    let points = format!("hw {} 4 w mem {} 4", cible.ecrite, cible.gardee);
+    let mut debogueur = cible.attache(&format!("{points} bp msvcrt.dll!printf"));
+    cible.affiche("cible : attachée");
+    debogueur.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+    let (sortie, erreurs, code) = termine(debogueur);
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    cible.finit();
 }
 
 #[test]
 fn interrompre_le_debogueur_ne_tue_pas_la_cible_attachee() {
-    attache_puis(|mut debogueur| debogueur.kill().unwrap());
+    let mut cible = Cible::lance("attachée");
+    let mut debogueur = cible.attache("");
+    cible.affiche("cible : attachée");
+    debogueur.kill().unwrap();
+    debogueur.wait().unwrap();
+    cible.finit();
 }
