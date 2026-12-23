@@ -15,7 +15,7 @@ fn main() {
     let dir = env::args().nth(1).unwrap_or_else(|| ".".into());
     for entry in WalkDir::new(&dir).into_iter().flatten() {
         let path = entry.path();
-        if path.extension().map_or(false, |e| e == "pdf") {
+        if path.extension().is_some_and(|e| e == "pdf") {
             if let Ok(doc) = Document::load(path) {
                 let pages = doc.get_pages().len();
                 let author = get_info_string(&doc, b"Author").unwrap_or_default();

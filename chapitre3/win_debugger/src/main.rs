@@ -53,7 +53,6 @@ mod win {
     use windows::Win32::Foundation::*;
     use windows::Win32::System::Diagnostics::Debug::*;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
-    use windows::Win32::System::Memory::*;
     use windows::Win32::System::Threading::*;
 
     pub fn create_and_debug(exe_path: &str) {
@@ -141,7 +140,7 @@ mod win {
         };
 
         let mut context: CONTEXT = mem::zeroed();
-        context.ContextFlags = CONTEXT_FULL_AMD64;
+        context.ContextFlags = CONTEXT_FLAGS(0x10001F); // CONTEXT_ALL (AMD64)
 
         if GetThreadContext(thread, &mut context).is_ok() {
             println!("    RIP: 0x{:016x}", context.Rip);

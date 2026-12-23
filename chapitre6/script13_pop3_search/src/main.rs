@@ -19,6 +19,7 @@ fn main() {
     write!(stream, "PASS {}\r\n", args[3]).unwrap();
     line.clear(); reader.read_line(&mut line).unwrap();
     write!(stream, "LIST\r\n").unwrap();
+    line.clear(); reader.read_line(&mut line).unwrap();
     let mut count = 0;
     loop {
         line.clear(); reader.read_line(&mut line).unwrap();

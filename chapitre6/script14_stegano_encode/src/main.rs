@@ -11,6 +11,10 @@ fn main() {
     let (w, h) = img.dimensions();
     let message = args[2].as_bytes();
     let len = message.len();
+    if len > 255 {
+        eprintln!("Message trop long ({len} octets, max 255)");
+        std::process::exit(1);
+    }
     let len_bits: Vec<u8> = (0..8).rev().map(|i| ((len >> i) & 1) as u8).collect();
     let msg_bits: Vec<u8> = message.iter()
         .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))

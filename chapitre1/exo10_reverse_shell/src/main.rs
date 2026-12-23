@@ -30,7 +30,7 @@ fn main() {
                 let _ = stream.write_all(&out.stdout);
                 let _ = stream.write_all(&out.stderr);
             }
-            Err(e) => { let _ = write!(stream, "Erreur: {e}\n"); }
+            Err(e) => { let _ = writeln!(stream, "Erreur: {e}"); }
         }
     }
 }

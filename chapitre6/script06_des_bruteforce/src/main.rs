@@ -1,3 +1,4 @@
+#![allow(clippy::chunks_exact_to_as_chunks)]
 use base64::Engine;
 use des::Des;
 use cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};

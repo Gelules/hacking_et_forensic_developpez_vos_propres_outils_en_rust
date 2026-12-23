@@ -7,7 +7,7 @@ fn main() {
         eprintln!("Usage: script17_zip_reader <fichier.zip>");
         std::process::exit(1);
     });
-    let f = File::open(&file).unwrap();
+    let f = match File::open(&file) { Ok(f) => f, Err(e) => { eprintln!("{file}: {e}"); std::process::exit(1); } };
     let mut archive = zip::ZipArchive::new(f).unwrap();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();

@@ -23,6 +23,6 @@ fn main() {
         eprintln!("Usage: {} <fichier.odt> [--xml]", args[0]);
         std::process::exit(1);
     }
-    let xml_mode = args.get(2).map_or(false, |a| a == "--xml");
+    let xml_mode = args.get(2).is_some_and(|a| a == "--xml");
     println!("{}", read_odt(&args[1], !xml_mode));
 }

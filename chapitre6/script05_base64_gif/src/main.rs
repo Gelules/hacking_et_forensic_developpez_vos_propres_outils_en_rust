@@ -7,7 +7,7 @@ fn main() {
         std::process::exit(1);
     });
     let data = fs::read(&file).unwrap();
-    if &data[..4] != b"GIF8" {
+    if data.len() < 4 || &data[..4] != b"GIF8" {
         eprintln!("{file} is not a GIF file");
         std::process::exit(1);
     }

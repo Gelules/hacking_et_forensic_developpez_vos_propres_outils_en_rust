@@ -14,7 +14,7 @@ fn main() {
         if path.is_file() {
             let name = path.file_name().unwrap_or_default().to_str().unwrap_or("");
             for pattern in &patterns {
-                if glob::Pattern::new(pattern).map_or(false, |p| p.matches(name)) {
+                if glob::Pattern::new(pattern).is_ok_and(|p| p.matches(name)) {
                     println!("{}", path.display());
                     break;
                 }

@@ -11,16 +11,13 @@ fn main() {
     }
 
     for infile in &args {
-        match image::open(infile) {
-            Ok(img) => {
-                let (w, h) = img.dimensions();
-                let color = img.color();
-                let format = image::ImageFormat::from_path(infile)
-                    .map(|f| format!("{f:?}"))
-                    .unwrap_or_else(|_| "Unknown".into());
-                println!("{infile} {format} {w}x{h} {color:?}");
-            }
-            Err(_) => {}
+        if let Ok(img) = image::open(infile) {
+            let (w, h) = img.dimensions();
+            let color = img.color();
+            let format = image::ImageFormat::from_path(infile)
+                .map(|f| format!("{f:?}"))
+                .unwrap_or_else(|_| "Unknown".into());
+            println!("{infile} {format} {w}x{h} {color:?}");
         }
     }
 }

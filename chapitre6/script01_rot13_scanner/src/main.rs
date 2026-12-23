@@ -15,7 +15,7 @@ fn main() {
     });
     let dict: Vec<&str> = dict_content.lines().collect();
     for entry in walkdir(std::path::Path::new(&dir)) {
-        if entry.extension().map_or(false, |e| e == "txt") {
+        if entry.extension().is_some_and(|e| e == "txt") {
             let content = fs::read_to_string(&entry).unwrap_or_default();
             let mut found = 0;
             let mut not_found = 0;

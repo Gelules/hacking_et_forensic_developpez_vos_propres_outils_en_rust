@@ -13,7 +13,7 @@ fn scan_dir(dir: &std::path::Path) {
             let hash = hex::encode(Md5::digest(&content));
             match TcpStream::connect("hash.cymru.com:43") {
                 Ok(mut stream) => {
-                    write!(stream, "{hash}\r\n").unwrap();
+                    if write!(stream, "{hash}\r\n").is_err() { continue; }
                     let mut reader = BufReader::new(stream);
                     let mut response = String::new();
                     while reader.read_line(&mut response).unwrap_or(0) > 0 {}

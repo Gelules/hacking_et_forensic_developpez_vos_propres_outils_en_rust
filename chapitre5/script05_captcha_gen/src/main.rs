@@ -26,7 +26,7 @@ fn main() {
     for i in 0..6 {
         let ch = chars[rng.gen_range(0..chars.len())];
         text.push(ch);
-        let x = 20 + i as i32 * 45 + rng.gen_range(-5i32..5);
+        let x = 20 + i * 45 + rng.gen_range(-5i32..5);
         let y = 15 + rng.gen_range(-10i32..10);
         let r = rng.gen_range(0u8..180);
         let g = rng.gen_range(0u8..180);

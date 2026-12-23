@@ -12,10 +12,8 @@ fn main() {
     match connector.connect(&host, stream) {
         Ok(mut tls) => {
             println!("Certificat vérifié pour {host}");
-            if let Ok(cert) = tls.peer_certificate() {
-                if let Some(cert) = cert {
-                    println!("Certificat DER: {} octets", cert.to_der().unwrap().len());
-                }
+            if let Ok(Some(cert)) = tls.peer_certificate() {
+                println!("Certificat DER: {} octets", cert.to_der().unwrap().len());
             }
             write!(tls, "GET / HTTP/1.0\r\nHost: {host}\r\n\r\n").unwrap();
             let mut buf = [0u8; 4096];
