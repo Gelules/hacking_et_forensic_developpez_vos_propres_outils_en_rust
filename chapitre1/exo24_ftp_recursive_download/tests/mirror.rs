@@ -175,8 +175,8 @@ fn dot_copies_the_current_folder() {
 }
 
 #[test]
-fn names_with_spaces_survive_every_listing() {
-    // Sans groupe, date ISO, groupe avec un espace, jour avant le mois : un nom coupé donnerait « c.txt ».
+fn every_listing_format_is_copied() {
+    // Sans groupe, date ISO, groupe avec un espace, jour avant le mois, puis DOS : un nom coupé donnerait « c.txt ».
     const TREE: Tree = &[
         (
             "/pub/",
@@ -184,17 +184,30 @@ fn names_with_spaces_survive_every_listing() {
              -rw-r--r-- 1 ftp 2003 Mar 20 2003 1 c.txt\r\n\
              -rw-r--r-- 1 ftp ftp 5 2003-03-20 10:18 2 c.txt\r\n\
              -rw-r--r-- 1 ftp domain users 2003 Mar 20 2003 3 c.txt\r\n\
-             -rw-r--r-- 1 ftp ftp 5 20 mars  2003 4 c.txt\r\n",
+             -rw-r--r-- 1 ftp ftp 5 20 mars  2003 4 c.txt\r\n\
+             03-20-03  10:18AM                    5 5 c.txt\r\n\
+             20-03-2003  22:18       <DIR>          6 c.txt\r\n",
         ),
+        ("/pub/6 c.txt/", "insgesamt 8\r\n-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 six\r\n"),
+        ("/pub/6 c.txt/six", ""),
         ("/pub/c.txt", "zero"),
         ("/pub/1 c.txt", "un"),
         ("/pub/2 c.txt", "deux"),
         ("/pub/3 c.txt", "trois"),
         ("/pub/4 c.txt", "quatre"),
+        ("/pub/5 c.txt", "cinq"),
     ];
-    let (output, files) = mirror(&workdir("colonnes"), &[&serve("127.0.0.1", TREE), "/pub"]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let expected = ["1 c.txt : un", "2 c.txt : deux", "3 c.txt : trois", "4 c.txt : quatre", "c.txt : zero"];
+    let (output, files) = mirror(&workdir("formats"), &[&serve("127.0.0.1", TREE), "/pub"]);
+    assert_eq!((output.status.code(), String::from_utf8_lossy(&output.stderr)), (Some(0), "".into()));
+    let expected = [
+        "1 c.txt : un",
+        "2 c.txt : deux",
+        "3 c.txt : trois",
+        "4 c.txt : quatre",
+        "5 c.txt : cinq",
+        "6 c.txt/six : ",
+        "c.txt : zero",
+    ];
     assert_eq!(files, expected.map(|file| format!("ftp_download/{file}")));
 }
 
@@ -233,10 +246,26 @@ fn missing_folder_is_an_error() {
 }
 
 #[test]
-fn listing_in_another_format_is_an_error() {
-    const TREE: Tree = &[("/pub/", "03-20-03  10:18AM       <DIR>          vieux\r\n")];
-    let (error, _) = failure(&workdir("dos"), TREE);
-    assert!(error.contains("<DIR>"), "{error}");
+fn refused_subfolder_is_an_error() {
+    const TREE: Tree = &[("/pub/", "drwx------ 2 ftp ftp 0 Mar 20 2003 prive\r\n")];
+    let (error, _) = failure(&workdir("prive"), TREE);
+    assert!(error.contains("/pub/prive") && error.contains("550 refuse"), "{error}");
+}
+
+#[test]
+fn copy_continues_after_an_unknown_line_but_fails() {
+    const TREE: Tree = &[
+        (
+            "/pub/",
+            "drwxr-xr-x 2 ftp ftp 0 Mar 20 2003 sous\r\n\
+             -rw-r--r-- 1 ftp ftp 5 Mar 20 2003 fin.txt\r\n",
+        ),
+        ("/pub/sous/", "ls: cannot open directory '/pub/a b': Permission denied\r\n"),
+        ("/pub/fin.txt", "copie"),
+    ];
+    let (error, files) = failure(&workdir("inconnue"), TREE);
+    assert!(error.contains("ls: cannot open directory '/pub/a b': Permission denied"), "{error}");
+    assert_eq!(files, ["ftp_download/fin.txt : copie"]);
 }
 
 #[test]

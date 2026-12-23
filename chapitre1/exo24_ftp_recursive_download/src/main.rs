@@ -42,19 +42,27 @@ fn local_name(name: &str) -> Result<OsString, Box<dyn Error>> {
     Ok(local)
 }
 
-/// Type (premier caractère) et nom d'une ligne de LIST.
+/// Type et nom d'une ligne de LIST, au format DOS (celui d'IIS) ou Unix.
 fn parse(line: &str) -> Option<(char, &str)> {
-    // Un message d'erreur de ls n'a pas les neuf droits.
-    if !line.get(1..10)?.bytes().all(|b| b"-rwxsStTlL".contains(&b)) {
-        return None;
-    }
     let mut rest = line;
     // Chaque colonne avec ce qui la suit : un seul espace précède le nom, les autres en font partie.
-    let columns = std::iter::from_fn(|| {
+    let mut columns = std::iter::from_fn(|| {
         let (word, after) = rest.split_once(' ')?;
         rest = after.trim_start_matches(' ');
         Some((word, after))
     });
+    if line.starts_with(|c: char| c.is_ascii_digit()) {
+        // DOS : date, heure, puis « <DIR> » ou la taille.
+        columns.nth(1).filter(|(time, _)| time.contains(':'))?;
+        return match columns.next()? {
+            ("<DIR>", name) => Some(('d', name.trim_start_matches(' '))),
+            (size, name) => size.starts_with(|c: char| c.is_ascii_digit()).then_some(('-', name)),
+        };
+    }
+    // Un message d'erreur de ls n'a pas les neuf droits d'Unix.
+    if !line.get(1..10)?.bytes().all(|b| b"-rwxsStTlL".contains(&b)) {
+        return None;
+    }
     // Le nom suit l'heure (sixième colonne au plus tôt) ou l'année (septième) : avant, « 2003 » est une taille.
     let (_, (_, name)) = columns.enumerate().find(|(i, (word, _))| {
         *i > 4 && word.contains(':') || *i > 5 && matches!(word.parse(), Ok(1600..=2199))
@@ -72,17 +80,19 @@ fn download_file(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<u64,
     Ok(size)
 }
 
-fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<(), Box<dyn Error>> {
+/// Rend faux si une ligne de liste n'a pas été reconnue : il peut manquer un fichier.
+fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<bool, Box<dyn Error>> {
     println!("**** Répertoire en cours: {}", shown(remote));
     // CWD signale un dossier absent ; LIST peut y répondre par une liste vide.
     ftp.cwd(remote).map_err(|e| format!("{}: {e}", shown(remote)))?;
     fs::create_dir_all(local)?;
     let parent = remote.trim_end_matches('/');
+    let mut complete = true;
     for line in ftp.list(None)? {
         match parse(&line) {
             Some((_, "." | "..")) => {}
             Some(('d', name)) => {
-                download_dir(ftp, &format!("{parent}/{name}"), &local.join(local_name(name)?))?
+                complete &= download_dir(ftp, &format!("{parent}/{name}"), &local.join(local_name(name)?))?
             }
             Some(('-', name)) => {
                 let path = format!("{parent}/{name}");
@@ -93,11 +103,15 @@ fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<(), B
             Some(('l' | 'b' | 'c' | 'p' | 's', _)) => {
                 eprintln!("Ignoré, ni fichier ni dossier: {}", shown(&line))
             }
-            _ if line.starts_with("total ") => {}
-            _ => return Err(format!("ligne de liste non reconnue: {}", shown(&line)).into()),
+            // « total 12 », dans la langue du serveur.
+            _ if line.split_once(' ').is_some_and(|(_, n)| n.parse::<u64>().is_ok()) => {}
+            _ => {
+                eprintln!("Ligne de liste non reconnue: {}", shown(&line));
+                complete = false;
+            }
         }
     }
-    Ok(())
+    Ok(complete)
 }
 
 /// « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
@@ -121,8 +135,11 @@ fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
     // PWD rend un chemin absolu, même si l'argument est relatif.
     ftp.cwd(Latin1.decode(dir.as_bytes()))?;
     let dir = ftp.pwd()?;
-    download_dir(&mut ftp, &dir, Path::new("ftp_download"))?;
+    let complete = download_dir(&mut ftp, &dir, Path::new("ftp_download"))?;
     ftp.quit()?;
+    if !complete {
+        return Err("copie peut-être incomplète, à cause des lignes non reconnues".into());
+    }
     Ok(())
 }
 
