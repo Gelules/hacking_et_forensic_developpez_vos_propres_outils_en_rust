@@ -135,7 +135,7 @@ fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
     ftp.login("anonymous", "anonymous@")?;
     ftp.transfer_type(FileType::Binary)?;
     // PWD rend un chemin absolu, même si l'argument est relatif ; il y double les guillemets.
-    ftp.cwd(Latin1.decode(dir.as_bytes()))?;
+    ftp.cwd(dir)?;
     let dir = ftp.pwd()?.replace("\"\"", "\"");
     let complete = download_dir(&mut ftp, &dir, Path::new("ftp_download"))?;
     ftp.quit()?;
@@ -146,12 +146,12 @@ fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<_> = std::env::args_os().collect();
     if args.len() < 3 {
-        eprintln!("Usage: {} <serveur[:port]> <dossier distant>", args[0]);
+        eprintln!("Usage: {} <serveur[:port]> <dossier distant>", args[0].display());
         std::process::exit(1);
     }
-    if let Err(e) = run(&args[1], &args[2]) {
+    if let Err(e) = run(&args[1].to_string_lossy(), &Latin1.decode(args[2].as_encoded_bytes())) {
         eprintln!("Erreur: {e}");
         std::process::exit(1);
     }

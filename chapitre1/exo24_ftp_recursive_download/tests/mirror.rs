@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -116,9 +117,10 @@ fn workdir(name: &str) -> PathBuf {
 }
 
 /// Lance l'outil dans `dir`, puis supprime `dir`. Rend aussi les fichiers trouvés, « chemin : contenu ».
-fn mirror(dir: &Path, args: &[&str]) -> (Output, Vec<String>) {
+fn mirror(dir: &Path, server: &str, folder: impl AsRef<OsStr>) -> (Output, Vec<String>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_exo24_ftp_recursive_download"))
-        .args(args)
+        .arg(server)
+        .arg(folder)
         .current_dir(dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -157,7 +159,7 @@ fn mirror(dir: &Path, args: &[&str]) -> (Output, Vec<String>) {
 #[test]
 fn copies_the_tree_byte_for_byte_without_following_links() {
     for (ip, folder) in [("127.0.0.1", "/pub"), ("::1", "/pub/"), ("127.0.0.1", "pub")] {
-        let (output, files) = mirror(&workdir("arbre"), &[&serve(ip, SERVER), folder]);
+        let (output, files) = mirror(&workdir("arbre"), &serve(ip, SERVER), folder);
         assert!(output.status.success(), "{ip} {folder} : {}", String::from_utf8_lossy(&output.stderr));
         let expected = [
             r"ftp_download/ deux  espaces : deux\n",
@@ -170,7 +172,7 @@ fn copies_the_tree_byte_for_byte_without_following_links() {
 
 #[test]
 fn dot_copies_the_current_folder() {
-    let (output, files) = mirror(&workdir("point"), &[&serve("127.0.0.1", SERVER), "."]);
+    let (output, files) = mirror(&workdir("point"), &serve("127.0.0.1", SERVER), ".");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(files.len(), 3, "{files:?}");
 }
@@ -178,7 +180,17 @@ fn dot_copies_the_current_folder() {
 #[test]
 fn quotes_in_the_folder_name_are_kept() {
     const TREE: Tree = &[("/a \"b\"/", "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 a\r\n"), ("/a \"b\"/a", "un")];
-    let (output, files) = mirror(&workdir("guillemets"), &[&serve("127.0.0.1", TREE), "/a \"b\""]);
+    let (output, files) = mirror(&workdir("guillemets"), &serve("127.0.0.1", TREE), "/a \"b\"");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(files, ["ftp_download/a : un"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn folder_argument_in_latin1_is_copied() {
+    const TREE: Tree = &[("/\u{e9}t\u{e9}/", "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 a\r\n"), ("/\u{e9}t\u{e9}/a", "un")];
+    let folder: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(b"/\xe9t\xe9");
+    let (output, files) = mirror(&workdir("latin1"), &serve("127.0.0.1", TREE), folder);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(files, ["ftp_download/a : un"]);
 }
@@ -206,7 +218,7 @@ fn every_listing_format_is_copied() {
         ("/pub/4 c.txt", "quatre"),
         ("/pub/5 c.txt", "cinq"),
     ];
-    let (output, files) = mirror(&workdir("formats"), &[&serve("127.0.0.1", TREE), "/pub"]);
+    let (output, files) = mirror(&workdir("formats"), &serve("127.0.0.1", TREE), "/pub");
     assert_eq!((output.status.code(), String::from_utf8_lossy(&output.stderr)), (Some(0), "".into()));
     let expected = [
         "1 c.txt : un",
@@ -222,7 +234,7 @@ fn every_listing_format_is_copied() {
 
 /// Lance l'outil sur /pub, attend un échec et rend son message et les fichiers présents.
 fn failure(dir: &Path, tree: Tree) -> (String, Vec<String>) {
-    let (output, files) = mirror(dir, &[&serve("127.0.0.1", tree), "/pub"]);
+    let (output, files) = mirror(dir, &serve("127.0.0.1", tree), "/pub");
     assert_eq!(output.status.code(), Some(1));
     (String::from_utf8(output.stderr).unwrap(), files)
 }
@@ -320,7 +332,7 @@ fn name_that_leaves_the_folder_is_refused() {
 
 #[test]
 fn folder_is_mandatory() {
-    let (output, _) = mirror(&workdir("usage"), &["127.0.0.1:1"]);
+    let output = Command::new(env!("CARGO_BIN_EXE_exo24_ftp_recursive_download")).arg("127.0.0.1:1").output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stderr.starts_with(b"Usage"), "{}", String::from_utf8_lossy(&output.stderr));
 }
