@@ -1,6 +1,6 @@
 use base64::Engine;
+use des::cipher::{BlockDecrypt, KeyInit};
 use des::Des;
-use cipher::{BlockDecrypt, KeyInit};
 use std::fs;
 use std::io::{self, Write};
 
