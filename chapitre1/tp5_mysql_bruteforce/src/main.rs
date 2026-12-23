@@ -2,7 +2,7 @@ use mysql::*;
 use std::env;
 use std::fs::File;
 use std::io::{sink, BufRead, BufReader, Write};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -16,7 +16,9 @@ fn main() {
         .replace("@localhost:", "@127.0.0.1:")
         .replace("@localhost/", "@127.0.0.1/");
     let server = OptsBuilder::from_opts(Opts::from_url(&url).expect("Serveur invalide"))
-        .additional_capabilities(consts::CapabilityFlags::CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS);
+        .additional_capabilities(consts::CapabilityFlags::CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS)
+        // un port HTTP attend sans rien dire ; un serveur MySQL peut tarder, le temps d'un DNS inverse
+        .read_timeout(Some(Duration::from_secs(30)));
     let dictionary = BufReader::new(File::open(&args[2]).expect("Dictionnaire illisible"));
     let mut report: Box<dyn Write> = match args.get(3) {
         Some(path) => Box::new(File::create(path).expect("Rapport impossible à créer")),

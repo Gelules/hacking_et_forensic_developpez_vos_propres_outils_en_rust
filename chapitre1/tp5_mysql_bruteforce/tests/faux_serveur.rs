@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 const SEL: &[u8] = b"abcdefghijklmnopqrst";
 
@@ -154,4 +155,20 @@ fn mot_trop_long_pour_mysql8() {
     assert!(rapport.starts_with(&format!("Refusé: {juste} (")), "{rapport}");
     assert!(rapport.contains(&format!("\nTrop long, ignoré: {long}\n")), "{rapport}");
     serveur.join().unwrap();
+}
+
+#[test]
+#[ignore = "dure 30 s"]
+fn serveur_muet_signale() {
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let serveur = thread::spawn(move || {
+        let mut flux = ecoute.accept().unwrap().0;
+        flux.set_read_timeout(Some(Duration::from_secs(40))).unwrap();
+        flux.read(&mut [0])
+    });
+    let (sortie, rapport) = tp5(&format!("127.0.0.1:{port}"), b"faux\n");
+    serveur.join().unwrap().expect("l'outil attend encore après 40 s");
+    assert_eq!(sortie.status.code(), Some(1), "{sortie:?}");
+    assert!(rapport.starts_with("Arrêt sur « faux »"), "{rapport}");
 }
