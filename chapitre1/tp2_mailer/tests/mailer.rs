@@ -1,8 +1,8 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
 const OK: &str = "220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 fin\r\n";
 
@@ -34,7 +34,7 @@ fn answer(replies: &'static str, mode: &str, answers: &[u8]) -> (Output, String)
 }
 
 fn file(name: &str, content: &[u8]) -> PathBuf {
-    let path = env::temp_dir().join(format!("tp2_{}_{name}", process::id()));
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::write(&path, content).unwrap();
     path
 }
@@ -66,7 +66,6 @@ fn plain_mail_keeps_the_chosen_date_and_the_accents() {
 fn html_page_comes_from_a_file_and_keeps_its_bytes() {
     let page = file("latin1.html", b"<meta charset=latin1>\xe9t\xe9");
     let result = answer(OK, "2", format!("\n{}", page.display()).as_bytes());
-    fs::remove_file(page).unwrap();
     // sans réponse, la date est celle de l'envoi
     let expected = [" +0000\r\n", "\r\nContent-Type: text/html\r\n", "\r\n\r\nPG1ldGEgY2hhcnNldD1sYXRpbjE+6XTp"];
     assert_received(&result, &expected);
@@ -77,13 +76,10 @@ fn attachment_is_named_without_its_directory() {
     let page = file("page.html", "<b>été</b>\n<i>fin</i>\n".as_bytes());
     let joined = file("joint.bin", b"\0\xff");
     let result = answer(OK, "3", format!("\n{}\n{}", page.display(), joined.display()).as_bytes());
-    fs::remove_file(&page).unwrap();
-    fs::remove_file(&joined).unwrap();
-    let name = joined.file_name().unwrap().to_str().unwrap();
     let expected = [
         "\r\nContent-Type: text/html; charset=utf-8\r\n",
         "\r\n\r\n<b>=C3=A9t=C3=A9</b>\r\n<i>fin</i>\r\n",
-        &format!("\r\nContent-Disposition: attachment; filename=\"{name}\"\r\n"),
+        "\r\nContent-Disposition: attachment; filename=\"joint.bin\"\r\n",
         "\r\n\r\nAP8=\r\n",
     ];
     assert_received(&result, &expected);
