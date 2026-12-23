@@ -1,6 +1,6 @@
 //! L'outil est lancé contre un faux serveur MySQL, qui vérifie l'empreinte du mot de passe comme un vrai.
 
-use mysql::mysql_common::scramble::scramble_native;
+use mysql_common::scramble::scramble_native;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

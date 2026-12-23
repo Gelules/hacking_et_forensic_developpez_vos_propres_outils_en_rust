@@ -4,4 +4,4 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-mysql = "28"
+mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
