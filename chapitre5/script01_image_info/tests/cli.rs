@@ -49,10 +49,14 @@ fn decrit_et_montre_l_image() {
     assert!(out.stdout.is_empty() && !out.stderr.is_empty(), "{out:?}");
     assert_eq!(out.status.code(), Some(1));
 
-    fs::remove_file(&viewer).unwrap();
-    let out = run(OsStr::new("sans_extension"));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("xdg-open"), "{out:?}");
-    assert_eq!(out.status.code(), Some(1));
+    // Une visionneuse qui échoue, puis aucune visionneuse.
+    fs::write(&viewer, "#!/bin/sh\nexit 3\n").unwrap();
+    for cause in ["xdg-open: exit status: 3", "xdg-open: No such file"] {
+        let out = run(OsStr::new("sans_extension"));
+        assert!(String::from_utf8_lossy(&out.stderr).contains(cause), "{out:?}");
+        assert_eq!(out.status.code(), Some(1));
+        let _ = fs::remove_file(&viewer);
+    }
 
     fs::remove_dir_all(dir).unwrap();
 }

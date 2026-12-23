@@ -39,6 +39,12 @@ fn convertit_quel_que_soit_le_nom() {
         let decoded = image::load_from_memory_with_format(&jpeg, ImageFormat::Jpeg).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (40, 30));
     }
+
+    // Un .jpg serait sa propre sortie : il reste intact.
+    fs::write(dir.join("deja.jpg"), "original").unwrap();
+    let out = convert(&dir, &[OsStr::new("deja.jpg")]);
+    assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert_eq!(fs::read(dir.join("deja.jpg")).unwrap(), b"original");
     fs::remove_dir_all(dir).unwrap();
 }
 

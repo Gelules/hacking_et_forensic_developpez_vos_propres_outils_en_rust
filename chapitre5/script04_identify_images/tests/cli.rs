@@ -24,12 +24,12 @@ fn identifie_les_images_et_signale_le_reste() {
     RgbImage::new(128, 128)
         .save_with_format(dir.join("eni.thumbnail"), ImageFormat::Jpeg)
         .unwrap();
-    // Un en-tête seul, qui annonce 4,8 Go de pixels : l'outil ne doit pas les lire.
-    fs::write(dir.join(OsStr::from_bytes(b"\xe9norme")), "P6 40000 40000 255\n").unwrap();
+    // Un en-tête seul, qui annonce 2 Go de pixels noirs ou blancs : l'outil ne doit pas les lire.
+    fs::write(dir.join(OsStr::from_bytes(b"\xe9norme")), "P4 400000 40000\n").unwrap();
     let out = run(&[b"eni.jpeg", b"eni.thumbnail", b"\xe9norme"]);
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "eni.jpeg Jpeg 140x140 Rgb8\neni.thumbnail Jpeg 128x128 Rgb8\n\u{fffd}norme Pnm 40000x40000 Rgb8\n"
+        "eni.jpeg Jpeg 140x140 Rgb8\neni.thumbnail Jpeg 128x128 Rgb8\n\u{fffd}norme Pnm 400000x40000 L1\n"
     );
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
 
