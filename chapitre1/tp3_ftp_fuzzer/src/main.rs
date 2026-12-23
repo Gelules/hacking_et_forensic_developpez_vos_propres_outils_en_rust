@@ -1,41 +1,81 @@
 use std::env;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
+use std::time::Duration;
+
+/// Lit une réponse entière, en octets : « 220-… » se termine par « 220 … » (RFC 959, 4.2).
+fn recv_reply(stream: &mut BufReader<TcpStream>) -> io::Result<String> {
+    let mut reply = Vec::new();
+    loop {
+        let start = reply.len();
+        stream.read_until(b'\n', &mut reply).map_err(|e| match e.kind() {
+            ErrorKind::WouldBlock | ErrorKind::TimedOut => io::Error::new(ErrorKind::TimedOut, "aucune réponse en 5 s"),
+            _ => e,
+        })?;
+        let line = &reply[start..];
+        if !line.ends_with(b"\n") {
+            return Err(io::Error::new(ErrorKind::UnexpectedEof, "connexion fermée par le serveur"));
+        }
+        if line.get(..3) == reply.get(..3) && line.get(3) != Some(&b'-') {
+            return Ok(String::from_utf8_lossy(&reply).trim_end().to_string());
+        }
+    }
+}
+
+/// Ouvre une session et y envoie `command`. En cas d'erreur, `command` n'est pas partie.
+fn send_command(address: &str, command: &str) -> io::Result<BufReader<TcpStream>> {
+    let stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut stream = BufReader::new(stream);
+    for line in ["USER ftp", "PASS ftp", command] {
+        let reply = recv_reply(&mut stream)?;
+        if !reply.starts_with(['2', '3']) {
+            return Err(io::Error::new(ErrorKind::PermissionDenied, format!("session refusée, {reply}")));
+        }
+        // Une seule écriture : un serveur simple prend chaque recv() pour une commande.
+        stream.get_mut().write_all(format!("{line}\r\n").as_bytes())?;
+    }
+    Ok(stream)
+}
+
+/// Annonce la dernière charge envoyée, sauf si aucune n'est partie ou si le serveur refuse la session.
+fn stop(last: &str, error: io::Error) -> ! {
+    if last.is_empty() || error.kind() == ErrorKind::PermissionDenied {
+        eprintln!("Erreur: {error} (dernière charge envoyée: {})", if last.is_empty() { "aucune" } else { last });
+        std::process::exit(1);
+    }
+    println!("Crash potentiel: {last} ({error})");
+    std::process::exit(0);
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("Usage: {} <serveur_ftp>", args[0]);
+        eprintln!("Usage: {} <serveur_ftp[:port]>", args[0]);
         std::process::exit(1);
     }
-    let commands = ["MKD", "CWD", "STOR"];
-    for cmd in &commands {
-        for size in (100..=2000).step_by(100) {
-            let payload = "A".repeat(size);
-            let mut stream = match TcpStream::connect(format!("{}:21", args[1])) {
-                Ok(s) => s,
-                Err(_) => { println!("Serveur down après {cmd} {size}"); return; }
-            };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            write!(stream, "USER anonymous\r\n").unwrap();
-            line.clear();
-            reader.read_line(&mut line).unwrap();
-            write!(stream, "PASS test@test.com\r\n").unwrap();
-            line.clear();
-            reader.read_line(&mut line).unwrap();
-            write!(stream, "{cmd} {payload}\r\n").unwrap();
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) | Err(_) => {
-                    println!("Crash potentiel: {cmd} avec {size} octets");
-                    return;
-                }
-                Ok(_) => println!("{cmd} {size}: {}", line.trim()),
-            }
-            write!(stream, "QUIT\r\n").unwrap();
+    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+    let host = &args[1];
+    let address = if host.matches(':').count() == 1 || host.contains("]:") {
+        host.clone()
+    } else {
+        format!("{host}:21")
+    };
+    let mut last = String::new();
+    for cmd in ["MKD", "CWD", "STOR"] {
+        for size in (20..=2000).step_by(20) {
+            // Comme dans le livre, l'argument commence par une espace, comptée dans sa taille.
+            let argument = format!(" {}", "A".repeat(size));
+            let mut stream = send_command(&address, &format!("{cmd} {argument}")).unwrap_or_else(|e| stop(&last, e));
+            last = format!("{cmd} avec {} octets", argument.len());
+            let reply = recv_reply(&mut stream).unwrap_or_else(|e| stop(&last, e));
+            println!("{last}: {reply}");
+            // Un serveur touché peut ne tomber qu'au QUIT : on attend qu'il l'ait traité.
+            let _ = stream.get_mut().write_all(b"QUIT\r\n");
+            let _ = recv_reply(&mut stream);
         }
     }
+    // Le serveur a pu tomber après avoir répondu à la toute dernière charge.
+    send_command(&address, "QUIT").unwrap_or_else(|e| stop(&last, e));
     println!("Fuzzing terminé, pas de crash détecté");
 }
