@@ -69,16 +69,30 @@ fn n_annonce_pas_une_vignette_ratee() {
 fn refuse_un_jpeg_tronque() {
     let dir = workdir("tronque");
     let mut jpeg = Cursor::new(Vec::new());
-    RgbImage::new(200, 200).write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+    // Plus large que les 16 384 pixels admis par défaut par zune-jpeg.
+    RgbImage::new(17_000, 16).write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
     let mut jpeg = jpeg.into_inner();
     // Une vignette Exif a sa propre marque de fin (FFD9), qui ne termine pas la photo.
     jpeg.splice(2..2, *b"\xff\xe1\x00\x06\xff\xda\xff\xd9");
-    fs::write(dir.join("moitie.jpeg"), &jpeg[..jpeg.len() - 100]).unwrap();
-    fs::write(dir.join("entiere.jpeg"), &jpeg).unwrap();
+    let cut = &jpeg[..jpeg.len() - 100];
+    let files = [
+        ("coupe.jpeg", cut.to_vec()),
+        ("coupe_puis_image.jpeg", [cut, &jpeg].concat()),
+        ("coupe_puis_donnees.jpeg", [cut, b"\xff\x01\xff\xd9"].concat()),
+        // Un octet abîmé, mais aucune ligne perdue.
+        ("abime.jpeg", [&jpeg[..jpeg.len() - 3], b"\x55\xff\xd9"].concat()),
+        ("sans_marque_de_fin.jpeg", [&jpeg[..jpeg.len() - 2], b"texte ajoute"].concat()),
+    ];
+    for (name, data) in &files {
+        fs::write(dir.join(name), data).unwrap();
+    }
 
-    let out = thumbnail(&dir, &["moitie.jpeg", "entiere.jpeg"].map(OsStr::new));
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "entiere.jpeg -> entiere.thumbnail\n");
-    assert!(!dir.join("moitie.thumbnail").exists());
+    let out = thumbnail(&dir, &files.map(|(name, _)| OsStr::new(name)));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "abime.jpeg -> abime.thumbnail\nsans_marque_de_fin.jpeg -> sans_marque_de_fin.thumbnail\n"
+    );
+    assert!(!dir.join("coupe.thumbnail").exists());
     assert_eq!(out.status.code(), Some(1));
     fs::remove_dir_all(dir).unwrap();
 }

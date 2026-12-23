@@ -65,17 +65,40 @@ fn n_annonce_pas_une_conversion_ratee() {
 fn refuse_un_jpeg_tronque() {
     let dir = workdir("tronque");
     let mut jpeg = Cursor::new(Vec::new());
-    RgbImage::new(200, 200).write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+    // Plus large que les 16 384 pixels admis par défaut par zune-jpeg.
+    RgbImage::new(17_000, 16).write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
     let mut jpeg = jpeg.into_inner();
     // Une vignette Exif a sa propre marque de fin (FFD9), qui ne termine pas la photo.
     jpeg.splice(2..2, *b"\xff\xe1\x00\x06\xff\xda\xff\xd9");
-    fs::write(dir.join("moitie.jpeg"), &jpeg[..jpeg.len() - 100]).unwrap();
-    // Certains téléphones ajoutent un film après la photo.
-    fs::write(dir.join("photo_et_film.jpeg"), [&jpeg, &b"\xff\xda film"[..]].concat()).unwrap();
+    let cut = &jpeg[..jpeg.len() - 100];
+    // Le même en progressif (SOF2), réduit au premier coefficient de chaque bloc.
+    let mut progressive = cut.to_vec();
+    let sof = cut.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    let sos = cut.windows(2).rposition(|w| w == [0xFF, 0xDA]).unwrap();
+    progressive[sof + 1] = 0xC2;
+    progressive[sos + 12] = 0;
+    let files = [
+        ("coupe.jpeg", cut.to_vec()),
+        ("coupe_puis_image.jpeg", [cut, &jpeg].concat()),
+        ("coupe_puis_donnees.jpeg", [cut, b"\xff\x01\xff\xd9"].concat()),
+        ("progressif_puis_image.jpeg", [&progressive[..], b"\xff\xd8\x00\x02\xff\xd9"].concat()),
+        // Un octet abîmé, mais aucune ligne perdue.
+        ("abime.jpeg", [&jpeg[..jpeg.len() - 3], b"\x55\xff\xd9"].concat()),
+        // Certains téléphones ajoutent un film après la photo.
+        ("photo_et_film.jpeg", [&jpeg[..], b"\xff\xda film"].concat()),
+        ("sans_marque_de_fin.jpeg", [&jpeg[..jpeg.len() - 2], b"texte ajoute"].concat()),
+    ];
+    for (name, data) in &files {
+        fs::write(dir.join(name), data).unwrap();
+    }
 
-    let out = convert(&dir, &["moitie.jpeg", "photo_et_film.jpeg"].map(OsStr::new));
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "photo_et_film.jpeg -> photo_et_film.jpg\n");
-    assert!(!dir.join("moitie.jpg").exists());
+    let out = convert(&dir, &files.map(|(name, _)| OsStr::new(name)));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "abime.jpeg -> abime.jpg\nphoto_et_film.jpeg -> photo_et_film.jpg\n\
+         sans_marque_de_fin.jpeg -> sans_marque_de_fin.jpg\n"
+    );
+    assert!(!dir.join("coupe.jpg").exists());
     assert_eq!(out.status.code(), Some(1));
     fs::remove_dir_all(dir).unwrap();
 }

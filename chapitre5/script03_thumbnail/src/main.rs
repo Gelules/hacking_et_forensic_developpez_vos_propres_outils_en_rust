@@ -1,10 +1,11 @@
 // Port of chap5_script3.py - Create JPEG thumbnails (128x128 at most)
 
 use image::{ImageError, ImageFormat, ImageReader, ImageResult};
-use std::io::{Cursor, ErrorKind};
+use std::io::{BufReader, Cursor, ErrorKind};
 use std::path::Path;
 use std::process::ExitCode;
-use std::{env, fs};
+use std::{env, fs, fs::File};
+use zune_jpeg::{errors::DecodeErrors, zune_core::options::DecoderOptions, JpegDecoder};
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -32,11 +33,10 @@ fn main() -> ExitCode {
 }
 
 fn create_thumbnail(infile: &Path, outfile: &Path) -> ImageResult<()> {
-    let reader = ImageReader::open(infile)?.with_guessed_format()?;
-    if reader.format() == Some(ImageFormat::Jpeg) && is_truncated(&fs::read(infile)?) {
+    let mut img = ImageReader::open(infile)?.with_guessed_format()?.decode()?;
+    if is_truncated(File::open(infile)?).unwrap_or(false) {
         return Err(ImageError::IoError(ErrorKind::UnexpectedEof.into()));
     }
-    let mut img = reader.decode()?;
     if img.width() > 128 || img.height() > 128 {
         img = img.thumbnail(128, 128);
     }
@@ -47,17 +47,16 @@ fn create_thumbnail(infile: &Path, outfile: &Path) -> ImageResult<()> {
 }
 
 // La crate image complète en gris un JPEG tronqué, sans rien signaler.
-fn is_truncated(jpeg: &[u8]) -> bool {
-    let mut rest = jpeg.get(2..).unwrap_or_default();
-    loop {
-        rest = match rest {
-            [0xFF, 0xDA, ..] => return !rest.windows(2).any(|w| w == [0xFF, 0xD9]),
-            [0xFF, 0xFF, ..] => &rest[1..],
-            [0xFF, _, hi, lo, ..] => {
-                let len = usize::from(u16::from_be_bytes([*hi, *lo]));
-                rest.get(2 + len..).unwrap_or_default()
-            }
-            _ => return false,
-        }
-    }
+fn is_truncated(file: File) -> Result<bool, DecodeErrors> {
+    let options = DecoderOptions::default().set_strict_mode(true).set_max_width(usize::MAX).set_max_height(usize::MAX);
+    let mut decoder = JpegDecoder::new_with_options(BufReader::new(file), options);
+    decoder.decode_headers()?;
+    let mut data = Vec::new();
+    decoder.inner_reader().read_all(&mut data)?;
+    // Première marque impossible dans une image : FFD9 termine celle-ci, FFD8 en commence une autre.
+    Ok(match data.windows(2).find(|w| matches!(w, [0xFF, 1..=0xBF | 0xD8 | 0xD9])) {
+        Some([_, 0xD9]) => false,
+        Some([_, 0xD8]) => true,
+        _ => decoder.decode().is_err() && decoder.decoded_scanlines() != decoder.info().map(|i| i.height.into()),
+    })
 }

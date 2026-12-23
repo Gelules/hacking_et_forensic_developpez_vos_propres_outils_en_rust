@@ -81,18 +81,10 @@ fn refuse_un_message_qui_ne_tient_pas() {
 fn signale_une_lecture_ou_une_ecriture_impossible() {
     let dir = workdir("echec");
     cover(20, 20).save(dir.join("image.png")).unwrap();
-    let mut jpeg = Cursor::new(Vec::new());
-    cover(200, 200).write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
-    let mut jpeg = jpeg.into_inner();
-    // Une vignette Exif a sa propre marque de fin (FFD9), qui ne termine pas la photo.
-    jpeg.splice(2..2, *b"\xff\xe1\x00\x06\xff\xda\xff\xd9");
-    fs::write(dir.join("entiere.jpg"), &jpeg).unwrap();
-    fs::write(dir.join("tronquee.jpg"), &jpeg[..jpeg.len() / 2]).unwrap();
     // Un dossier à la place du fichier de sortie : l'écriture échoue, même pour root.
     fs::create_dir(dir.join("dossier.png")).unwrap();
     for (image_in, image_out, culprit) in [
         ("absente.png", "sortie.png", "absente.png"),
-        ("tronquee.jpg", "sortie.png", "tronquee.jpg"),
         ("image.png", "dossier.png", "dossier.png"),
     ] {
         let out = hide(&dir, image_in.as_bytes(), b"ENI", image_out);
@@ -100,6 +92,32 @@ fn signale_une_lecture_ou_une_ecriture_impossible() {
         assert_eq!(out.status.code(), Some(1), "{out:?}");
     }
     assert!(!dir.join("sortie.png").exists());
-    assert!(hide(&dir, b"entiere.jpg", b"ENI", "sortie.png").status.success());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn refuse_un_jpeg_tronque() {
+    let dir = workdir("tronque");
+    let mut jpeg = Cursor::new(Vec::new());
+    // Plus large que les 16 384 pixels admis par défaut par zune-jpeg.
+    RgbImage::new(17_000, 16).write_to(&mut jpeg, ImageFormat::Jpeg).unwrap();
+    let mut jpeg = jpeg.into_inner();
+    // Une vignette Exif a sa propre marque de fin (FFD9), qui ne termine pas la photo.
+    jpeg.splice(2..2, *b"\xff\xe1\x00\x06\xff\xda\xff\xd9");
+    let cut = &jpeg[..jpeg.len() - 100];
+    for (data, complete) in [
+        (cut.to_vec(), false),
+        ([cut, &jpeg].concat(), false),
+        ([cut, b"\xff\x01\xff\xd9"].concat(), false),
+        // Un octet abîmé, mais aucune ligne perdue.
+        ([&jpeg[..jpeg.len() - 3], b"\x55\xff\xd9"].concat(), true),
+        ([&jpeg[..jpeg.len() - 2], b"texte ajoute"].concat(), true),
+    ] {
+        fs::write(dir.join("photo.jpg"), data).unwrap();
+        let out = hide(&dir, b"photo.jpg", b"ENI", "sortie.png");
+        assert_eq!(out.status.code(), Some(!complete as i32), "{out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr).contains("photo.jpg"), !complete, "{out:?}");
+        assert_eq!(fs::remove_file(dir.join("sortie.png")).is_ok(), complete);
+    }
     fs::remove_dir_all(dir).unwrap();
 }
