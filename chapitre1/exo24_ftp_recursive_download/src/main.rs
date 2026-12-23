@@ -35,8 +35,8 @@ fn local_name(name: &str) -> Result<OsString, Box<dyn Error>> {
     let local: OsString = std::os::unix::ffi::OsStringExt::from_vec(bytes);
     #[cfg(not(unix))]
     let local: OsString = String::from_utf8(bytes)?.into();
-    // Un nom comme « ../x » ferait écrire hors du dossier de copie.
-    if Path::new(&local).file_name() != Some(&local) {
+    // Un nom comme « ../x » ferait écrire hors du dossier de copie ; PART serait écrasé par le fichier suivant.
+    if name == PART || Path::new(&local).file_name() != Some(&local) {
         return Err(format!("nom refusé: {}", shown(name)).into());
     }
     Ok(local)
@@ -72,11 +72,13 @@ fn parse(line: &str) -> Option<(char, &str)> {
 
 /// Écrit d'abord dans un fichier provisoire : un fichier tronqué ne porte jamais son vrai nom.
 fn download_file(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<u64, Box<dyn Error>> {
-    let mut part = File::create(PART)?;
+    // Dans le même dossier : un renommage ne passe pas d'un système de fichiers à un autre.
+    let part = &local.with_file_name(PART);
+    let mut file = File::create(part)?;
     let size = ftp
-        .retr(remote, |reader| io::copy(reader, &mut part).map_err(FtpError::ConnectionError))
-        .inspect_err(|_| drop(fs::remove_file(PART)))?;
-    fs::rename(PART, local)?;
+        .retr(remote, |reader| io::copy(reader, &mut file).map_err(FtpError::ConnectionError))
+        .inspect_err(|_| drop(fs::remove_file(part)))?;
+    fs::rename(part, local).inspect_err(|_| drop(fs::remove_file(part)))?;
     Ok(size)
 }
 

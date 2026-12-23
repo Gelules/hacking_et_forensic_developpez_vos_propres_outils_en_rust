@@ -240,6 +240,36 @@ fn interrupted_transfer_keeps_the_previous_copy() {
 }
 
 #[test]
+fn partial_file_never_overwrites_another_file() {
+    const TREE: Tree = &[
+        (
+            "/pub/",
+            "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 a\r\n\
+             -rw-r--r-- 1 ftp ftp 5 Mar 20 2003 ftp_download.part\r\n\
+             -rw-r--r-- 1 ftp ftp 5 Mar 20 2003 z\r\n",
+        ),
+        ("/pub/a", "un"),
+        ("/pub/ftp_download.part", "deux"),
+        ("/pub/z", "trois"),
+    ];
+    let dir = workdir("provisoire");
+    fs::write(dir.join("ftp_download.part"), "autre fichier").unwrap();
+    let (error, files) = failure(&dir, TREE);
+    assert!(error.contains("nom refusé: ftp_download.part"), "{error}");
+    assert_eq!(files, ["ftp_download.part : autre fichier", "ftp_download/a : un"]);
+}
+
+#[test]
+fn local_folder_in_the_way_is_an_error_and_leaves_no_partial_file() {
+    const TREE: Tree = &[("/pub/", "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 a\r\n"), ("/pub/a", "un")];
+    let dir = workdir("dossier");
+    fs::create_dir(dir.join("ftp_download/a")).unwrap();
+    let (error, files) = failure(&dir, TREE);
+    assert!(error.contains("/pub/a: "), "{error}");
+    assert!(files.is_empty(), "{files:?}");
+}
+
+#[test]
 fn missing_folder_is_an_error() {
     let (error, _) = failure(&workdir("absent"), &[("/", "")]);
     assert!(error.contains("550 refuse"), "{error}");
