@@ -20,12 +20,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .text()?;
 
     // Après « % » ou « \ », le début du nom est un caractère encodé : %2Fwww donnerait « 2fwww ».
-    let re = Regex::new(r"(?:^|[^\w.%\\-])([\w.-]+)")?;
+    // Les points et tirets de « domain=.icq.com » ou « sur...icq.com » ne font pas partie du nom.
+    let re = Regex::new(r"(?:^|[^\w.%\\-]|\.\.)[.-]*((?:[\w-]+\.)+[\w-]*\w)")?;
     let suffixe = format!(".{domain}");
     let www = format!("www.{domain}");
     let found: BTreeSet<String> = re
         .captures_iter(&body)
-        .map(|cap| cap[1].trim_end_matches('.').to_lowercase())
+        .map(|cap| cap[1].to_lowercase())
         .filter(|nom| nom.ends_with(&suffixe) && *nom != www)
         .collect();
     println!("Sous-domaines trouvés pour {domain} (hors www):");

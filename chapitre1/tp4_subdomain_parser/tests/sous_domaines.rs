@@ -36,13 +36,19 @@ const PAGE: &str = r#"
 <script>var api = "https:\/\/api.icq.com\/v1";</script> Voir aussi blog.icq.com.
 <a href="https://www.facebook.com/sharer.php?u=http%3A%2F%2Fencode.icq.com%2Fnews">partager</a>
 <a href="http://m.icq.com.br/">Brésil</a> <a href="http://x.icq.community/">autre</a> notreicq.com
+<script>document.cookie = "a=1; domain=.icq.com"; document.cookie = "b=1; domain=.chat.icq.com";</script>
+Certificat *.icq.com, suite sur...icq.com et...mail.icq.com -irc.icq.com <!--old.icq.com-->
 "#;
 
 const ATTENDU: &str = "Sous-domaines trouvés pour icq.com (hors www):
   api.icq.com
   blog.icq.com
+  chat.icq.com
   ftp.icq.com
+  irc.icq.com
+  mail.icq.com
   my_site.icq.com
+  old.icq.com
   people.icq.com
   static.cdn.icq.com
 ";
