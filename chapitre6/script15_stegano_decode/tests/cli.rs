@@ -41,9 +41,12 @@ fn rend_les_octets_du_message() {
 #[test]
 fn signale_un_message_incomplet() {
     // La longueur annonce onze octets, les 88 pixels n'en contiennent que dix.
-    let out = decode("incomplet", &image(11, 8, 11, b"onze octets"));
-    assert!(out.stdout.is_empty() && !out.stderr.is_empty(), "{out:?}");
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    // Quatre pixels ne contiennent même pas la longueur.
+    for img in [image(11, 8, 11, b"onze octets"), image(2, 2, 0, b"")] {
+        let out = decode("incomplet", &img);
+        assert!(out.stdout.is_empty() && !out.stderr.is_empty(), "{out:?}");
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+    }
 }
 
 #[test]

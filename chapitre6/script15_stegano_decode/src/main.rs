@@ -13,27 +13,14 @@ fn main() -> ExitCode {
         eprintln!("{}: {e}", file.display());
         std::process::exit(1);
     });
-    let (w, h) = img.dimensions();
-    let mut bits = Vec::new();
-    for y in 0..h {
-        for x in 0..w {
-            bits.push(img.get_pixel(x, y)[0] & 1);
-        }
-    }
-    let len: usize = bits.iter().take(8).fold(0usize, |acc, &b| (acc << 1) | b as usize);
-    let needed = 8 + len * 8;
-    if bits.len() < needed {
+    let bits: Vec<u8> = img.pixels().map(|p| p[0] & 1).collect();
+    let bytes: Vec<u8> = bits.as_chunks::<8>().0.iter().map(|b| b.iter().fold(0, |acc, bit| (acc << 1) | bit)).collect();
+    // Un octet de longueur, puis le message.
+    let Some(message) = bytes.split_first().and_then(|(&len, rest)| rest.get(..len.into())) else {
         eprintln!("{}: pas de message complet dans cette image", file.display());
         return ExitCode::FAILURE;
-    }
-    let mut message = Vec::new();
-    for k in 0..len {
-        let start = 8 + k * 8;
-        let byte: u8 = bits[start..start + 8].iter().fold(0u8, |acc, &b| (acc << 1) | b);
-        message.push(byte);
-    }
-    message.push(b'\n');
-    if let Err(e) = io::stdout().write_all(&message) {
+    };
+    if let Err(e) = io::stdout().write_all(&[message, b"\n"].concat()) {
         eprintln!("Affichage impossible: {e}");
         return ExitCode::FAILURE;
     }
