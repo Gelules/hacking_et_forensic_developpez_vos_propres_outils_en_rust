@@ -20,3 +20,10 @@ fn fichier_au_nom_non_utf8() {
     assert_eq!(refus.status.code(), Some(1), "{}", String::from_utf8_lossy(&refus.stderr));
     assert!(refus.stdout.is_empty());
 }
+
+#[test]
+fn fichier_absent_nomme() {
+    let sortie = Command::new(env!("CARGO_BIN_EXE_script05_base64_gif")).arg("/absent.gif").output().unwrap();
+    assert!(sortie.stderr.starts_with(b"/absent.gif: "), "{}", String::from_utf8_lossy(&sortie.stderr));
+    assert_eq!(sortie.status.code(), Some(1));
+}

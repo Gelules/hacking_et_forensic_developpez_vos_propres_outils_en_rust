@@ -6,8 +6,11 @@ fn main() {
         eprintln!("Usage: script05_base64_gif <fichier_gif>");
         std::process::exit(1);
     });
-    let data = fs::read(&file).unwrap();
-    if data.len() < 4 || &data[..4] != b"GIF8" {
+    let data = fs::read(&file).unwrap_or_else(|e| {
+        eprintln!("{}: {e}", file.display());
+        std::process::exit(1);
+    });
+    if !data.starts_with(b"GIF8") {
         eprintln!("{} is not a GIF file", file.display());
         std::process::exit(1);
     }
