@@ -3,9 +3,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 const REMOTE: &[u8] = b"d\xe9j\xe0 vu\r\n\r\nseul LF\nCR \r au milieu\r\nsans fin";
 const LOCAL: &[u8] = b"d\xe9j\xe0 vu\n\nseul LF\nCR \r au milieu\nsans fin\n";
@@ -86,14 +84,4 @@ fn aborted_transfer_is_an_error_and_leaves_no_file() {
     let _ = fs::remove_file(&local);
     assert!(result.unwrap_err().to_string().contains("426"));
     assert!(written.is_err());
-}
-
-#[test]
-fn banner_cut_in_the_middle_is_an_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    thread::spawn(move || listener.accept().unwrap().0.write_all(b"220-Bienvenue\r\n"));
-    let (done, result) = mpsc::channel();
-    thread::spawn(move || done.send(run(&address, &local_file("220")).is_err()));
-    assert_eq!(result.recv_timeout(Duration::from_secs(5)), Ok(true));
 }

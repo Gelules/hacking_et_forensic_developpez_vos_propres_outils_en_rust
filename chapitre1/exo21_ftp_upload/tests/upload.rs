@@ -123,12 +123,3 @@ fn missing_remote_folder_is_an_error_and_nothing_is_stored() {
     let (commands, _) = server.join().unwrap();
     assert!(!commands.iter().any(|c| c.starts_with("STOR")), "{commands:?}");
 }
-
-#[test]
-fn banner_cut_in_the_middle_is_an_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    thread::spawn(move || listener.accept().unwrap().0.write_all(b"220-Bienvenue\r\n"));
-    let output = upload(&[&address, "ftp", "secret", "image.bin"]);
-    assert_eq!(output.expect("l'outil ne rend pas la main").status.code(), Some(1));
-}

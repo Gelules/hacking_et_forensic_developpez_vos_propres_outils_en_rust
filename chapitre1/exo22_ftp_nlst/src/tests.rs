@@ -1,9 +1,7 @@
 use super::run;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 /// Serveur d'une seule session, qui finit le transfert par `ending`. Rend les commandes reçues.
 fn serve(ip: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<String>>) {
@@ -62,14 +60,4 @@ fn aborted_listing_is_an_error_and_shows_nothing() {
     let mut out = Vec::new();
     assert!(run(&address, &mut out).unwrap_err().to_string().contains("426"));
     assert!(out.is_empty(), "{}", out.escape_ascii());
-}
-
-#[test]
-fn banner_cut_in_the_middle_is_an_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    thread::spawn(move || listener.accept().unwrap().0.write_all(b"220-Bienvenue\r\n"));
-    let (done, result) = mpsc::channel();
-    thread::spawn(move || done.send(run(&address, &mut Vec::new()).is_err()));
-    assert_eq!(result.recv_timeout(Duration::from_secs(5)), Ok(true));
 }

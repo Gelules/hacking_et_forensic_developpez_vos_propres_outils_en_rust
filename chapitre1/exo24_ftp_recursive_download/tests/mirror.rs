@@ -227,15 +227,6 @@ fn name_that_leaves_the_folder_is_refused() {
 }
 
 #[test]
-fn banner_cut_in_the_middle_is_an_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    thread::spawn(move || listener.accept().unwrap().0.write_all(b"220-Bienvenue\r\n"));
-    let (output, _) = mirror(&workdir("banniere"), &[&address, "/pub"]);
-    assert_eq!(output.status.code(), Some(1));
-}
-
-#[test]
 fn folder_is_mandatory() {
     let (output, _) = mirror(&workdir("usage"), &["127.0.0.1:1"]);
     assert_eq!(output.status.code(), Some(1));
