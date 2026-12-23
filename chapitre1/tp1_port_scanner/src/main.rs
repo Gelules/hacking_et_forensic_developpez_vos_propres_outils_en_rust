@@ -3,31 +3,20 @@ use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-// Du moins au plus instructif : quand les adresses d'un nom diffèrent, le plus grand l'emporte.
-#[derive(Debug, PartialEq, PartialOrd)]
-enum State {
-    Unreachable,
-    TimedOut,
-    Closed,
-    Open,
-}
-
-fn probe(addrs: &[SocketAddr], port: u16) -> State {
-    let mut best = State::Unreachable;
+// Quand les adresses d'un nom donnent des résultats différents, le plus instructif l'emporte.
+fn probe(addrs: &[SocketAddr], port: u16) -> (char, &'static str) {
+    let mut state = ('?', "injoignable");
     for mut addr in addrs.iter().copied() {
         addr.set_port(port);
         // Linux renvoie un SYN perdu après 1 s, puis 3 s : un délai plus court fausserait le résultat.
-        let state = match TcpStream::connect_timeout(&addr, Duration::from_secs(4)) {
-            Ok(_) => return State::Open,
-            Err(e) if e.kind() == ErrorKind::ConnectionRefused => State::Closed,
-            Err(e) if e.kind() == ErrorKind::TimedOut => State::TimedOut,
-            Err(_) => State::Unreachable,
-        };
-        if state > best {
-            best = state;
+        match TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| e.kind()) {
+            Ok(_) => return ('+', "ouvert"),
+            Err(ErrorKind::ConnectionRefused) => state = ('-', "fermé"),
+            Err(ErrorKind::TimedOut) if state.0 == '?' => state = ('?', "délai dépassé"),
+            Err(_) => {}
         }
     }
-    best
+    state
 }
 
 fn main() {
@@ -42,17 +31,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let ports = [21, 22, 25, 53, 80, 139, 443, 1080, 3128, 8080, 8081];
     let mut reachable = false;
-    for port in ports {
-        let state = probe(&addrs, port);
-        reachable |= state != State::Unreachable;
-        match state {
-            State::Open => println!("[+] Port {port} ouvert"),
-            State::Closed => println!("[-] Port {port} fermé"),
-            State::TimedOut => println!("[?] Port {port} délai dépassé"),
-            State::Unreachable => println!("[?] Port {port} injoignable"),
-        }
+    for port in [21, 22, 25, 53, 80, 139, 443, 1080, 3128, 8080, 8081] {
+        let (mark, state) = probe(&addrs, port);
+        reachable |= state != "injoignable";
+        println!("[{mark}] Port {port} {state}");
     }
     if !reachable {
         eprintln!("Hôte injoignable: {host}");
@@ -70,7 +53,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let addrs = ["[::1]:0", "127.0.0.1:0"].map(|a| a.parse().unwrap());
-        assert_eq!(probe(&addrs, port), State::Open);
+        assert_eq!(probe(&addrs, port), ('+', "ouvert"));
     }
 
     #[test]
@@ -79,8 +62,8 @@ mod tests {
         let local = "127.0.0.1:0".parse().unwrap();
         // Le noyau refuse une connexion TCP vers l'adresse de diffusion, sans rien émettre.
         let broadcast = "255.255.255.255:0".parse().unwrap();
-        assert_eq!(probe(&[broadcast], port), State::Unreachable);
-        assert_eq!(probe(&[local, broadcast], port), State::Closed);
+        assert_eq!(probe(&[broadcast], port), ('?', "injoignable"));
+        assert_eq!(probe(&[local, broadcast], port), ('-', "fermé"));
     }
 
     #[test]
@@ -92,6 +75,6 @@ mod tests {
         while let Ok(client) = TcpStream::connect_timeout(&addr, Duration::from_millis(200)) {
             clients.push(client);
         }
-        assert_eq!(probe(&[addr], addr.port()), State::TimedOut);
+        assert_eq!(probe(&[addr], addr.port()), ('?', "délai dépassé"));
     }
 }
