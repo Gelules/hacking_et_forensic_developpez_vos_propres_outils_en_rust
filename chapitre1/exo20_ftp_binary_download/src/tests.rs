@@ -10,8 +10,8 @@ fn remote() -> Vec<u8> {
     (0..5000).map(|i| (i % 256) as u8).collect()
 }
 
-/// Serveur d'une seule session, qui encadre le transfert par `opening` et `ending`. Rend les commandes reçues.
-fn serve(ip: &'static str, opening: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<String>>) {
+/// Serveur d'une seule session, qui répond `size` à SIZE et finit le transfert par `ending`. Rend les commandes reçues.
+fn serve(ip: &'static str, size: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind((ip, 0)).unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let server = thread::spawn(move || {
@@ -34,8 +34,9 @@ fn serve(ip: &'static str, opening: &'static str, ending: &'static str) -> (Stri
                 // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
                 "PASV" if ip == "::1" => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
                 "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
+                "SIZE" => size.to_string(),
                 "RETR" => {
-                    client.get_mut().write_all(format!("{opening}\r\n").as_bytes()).unwrap();
+                    client.get_mut().write_all(b"150 envoi\r\n").unwrap();
                     passive.accept().unwrap().0.write_all(&remote()).unwrap();
                     ending.to_string()
                 }
@@ -54,7 +55,7 @@ fn local_file(name: &str) -> PathBuf {
 
 #[test]
 fn shows_the_progress_of_an_identical_copy() {
-    let (address, server) = serve("127.0.0.1", "150 Opening BINARY mode data connection for welcome.msg (5000 bytes).", "226 fini");
+    let (address, server) = serve("127.0.0.1", "213 5000", "226 fini");
     let local = local_file("ipv4");
     let mut out = Vec::new();
     let result = run(&address, &local, &mut out);
@@ -69,27 +70,31 @@ fn shows_the_progress_of_an_identical_copy() {
          Réception de 5000 sur 5000 octets (100.0%)\n\
          Fichier téléchargé (5000 octets)\n"
     );
-    let commands = server.join().unwrap();
-    assert_eq!(commands[..3], ["USER anonymous", "PASS anonymous@", "TYPE I"]);
-    assert_eq!(commands[4..], ["RETR welcome.msg", "QUIT"]);
+    assert_eq!(
+        server.join().unwrap(),
+        ["USER anonymous", "PASS anonymous@", "TYPE I", "SIZE welcome.msg", "PASV", "RETR welcome.msg", "QUIT"]
+    );
 }
 
 #[test]
-fn downloads_over_ipv6_without_an_announced_size() {
-    let (address, _server) = serve("::1", "150 envoi", "226 fini");
-    let local = local_file("ipv6");
-    let mut out = Vec::new();
-    let result = run(&address, &local, &mut out);
-    let written = fs::read(&local);
-    let _ = fs::remove_file(&local);
-    result.unwrap();
-    assert_eq!(written.unwrap(), remote());
-    assert!(String::from_utf8(out).unwrap().contains("Réception de 5000 octets\n"));
+fn shows_no_total_when_the_size_is_unknown() {
+    for (ip, size) in [("::1", "502 inconnu"), ("127.0.0.1", "213 0")] {
+        let (address, _server) = serve(ip, size, "226 fini");
+        let local = local_file("inconnue");
+        let mut out = Vec::new();
+        let result = run(&address, &local, &mut out);
+        let written = fs::read(&local);
+        let _ = fs::remove_file(&local);
+        result.unwrap();
+        assert_eq!(written.unwrap(), remote());
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("Réception de 5000 octets\n"), "{out}");
+    }
 }
 
 #[test]
 fn aborted_transfer_is_an_error_and_leaves_no_file() {
-    let (address, _server) = serve("127.0.0.1", "150 envoi", "426 transfert interrompu");
+    let (address, _server) = serve("127.0.0.1", "213 5000", "426 transfert interrompu");
     let local = local_file("426");
     let result = run(&address, &local, &mut Vec::new());
     let written = fs::read(&local);

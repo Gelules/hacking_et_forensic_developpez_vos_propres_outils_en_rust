@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use suppaftp::types::FileType;
-use suppaftp::{FtpStream, Mode, Status};
+use suppaftp::{FtpStream, Mode};
 
 #[cfg(test)]
 mod tests;
@@ -15,23 +15,17 @@ fn run(address: &str, local: &Path, out: &mut impl Write) -> Result<(), Box<dyn 
     }
     ftp.login("anonymous", "anonymous@")?;
     ftp.transfer_type(FileType::Binary)?;
-    let (reply, mut stream) =
-        ftp.custom_data_command("RETR welcome.msg", &[Status::AboutToSend, Status::AlreadyOpen])?;
-    // Comme ftplib : la taille vient de la réponse « 150 … (N bytes) », si le serveur la donne.
-    let reply = String::from_utf8_lossy(&reply.body);
-    let total = reply
-        .rsplit_once(" bytes)")
-        .and_then(|(start, _)| start.rsplit_once('('))
-        .and_then(|(_, size)| size.parse::<usize>().ok());
+    // Comme dans le livre, 0 veut dire que la taille est inconnue.
+    let total = ftp.size("welcome.msg").unwrap_or(0);
+    let mut stream = ftp.retr_as_stream("welcome.msg")?;
     let mut data = Vec::new();
     while (&mut stream).take(2048).read_to_end(&mut data)? > 0 {
         let received = data.len();
-        match total {
-            Some(total) => {
-                let percent = 100.0 * received as f64 / total as f64;
-                writeln!(out, "Réception de {received} sur {total} octets ({percent:.1}%)")?
-            }
-            None => writeln!(out, "Réception de {received} octets")?,
+        if total > 0 {
+            let percent = 100.0 * received as f64 / total as f64;
+            writeln!(out, "Réception de {received} sur {total} octets ({percent:.1}%)")?;
+        } else {
+            writeln!(out, "Réception de {received} octets")?;
         }
     }
     stream.finish()?;
