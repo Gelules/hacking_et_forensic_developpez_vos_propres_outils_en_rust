@@ -1,4 +1,4 @@
-//! Dialogue POP3 (RFC 1939). Fichier identique dans exo38, exo39 et script13.
+//! Dialogue POP3 (RFC 1939), partagé avec exo39 et script13.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 

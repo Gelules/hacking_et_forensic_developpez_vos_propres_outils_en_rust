@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+exo38_pop3_retrieve = { path = "../../chapitre1/exo38_pop3_retrieve" }
 mailparse = "0.15"
 native-tls = "0.2"
 
