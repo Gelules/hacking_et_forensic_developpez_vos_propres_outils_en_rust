@@ -6,8 +6,10 @@ fn main() {
     let mut client = Client::connect(&connstr, NoTls).unwrap();
     let rows = client.query("SELECT * FROM eni_edition", &[]).unwrap();
     for row in &rows {
-        let num: i32 = row.get(0);
+        let num: Option<i32> = row.get(0);
         let text: Option<String> = row.get(1);
-        println!("{num} {:?}", text.unwrap_or_default());
+        let num = num.map_or("NULL".into(), |n| n.to_string());
+        let text = text.map_or("NULL".into(), |t| format!("{t:?}"));
+        println!("{num} {text}");
     }
 }
