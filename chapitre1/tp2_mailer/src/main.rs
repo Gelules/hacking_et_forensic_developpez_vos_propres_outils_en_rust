@@ -1,15 +1,17 @@
 use lettre::{Message, SmtpTransport, Transport};
 use lettre::message::{MultiPart, SinglePart, Attachment};
 use lettre::message::header::{ContentType, HeaderName, HeaderValue};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 fn read_line(prompt: &str) -> String {
     print!("{prompt}");
     io::stdout().flush().unwrap();
-    let mut s = String::new();
-    io::stdin().read_line(&mut s).unwrap();
-    s.trim().to_string()
+    let mut line = Vec::new();
+    io::stdin().lock().read_until(b'\n', &mut line).unwrap();
+    // une réponse qui n'est pas en UTF-8 est lue en Latin-1
+    let line = String::from_utf8(line).unwrap_or_else(|e| e.into_bytes().into_iter().map(char::from).collect());
+    line.trim().to_string()
 }
 
 fn read_page() -> SinglePart {

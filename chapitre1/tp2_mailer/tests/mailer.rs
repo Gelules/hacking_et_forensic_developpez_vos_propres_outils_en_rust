@@ -9,7 +9,7 @@ const OK: &str = "220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n
 /// Choisit un mode, donne l'adresse d'un faux serveur SMTP qui envoie d'avance toutes ses
 /// réponses, puis tape une réponse par ligne.
 /// Rend la sortie de l'outil et ce que le serveur a reçu.
-fn answer(replies: &'static str, mode: &str, answers: &[&str]) -> (Output, String) {
+fn answer(replies: &'static str, mode: &str, answers: &[u8]) -> (Output, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     let received = thread::spawn(move || {
@@ -25,8 +25,8 @@ fn answer(replies: &'static str, mode: &str, answers: &[&str]) -> (Output, Strin
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let text = format!("{mode}\n{addr}\na@b.fr\nc@d.fr\nsujet\n{}\n", answers.join("\n"));
-    tool.stdin.take().unwrap().write_all(text.as_bytes()).ok();
+    let text = format!("{mode}\n{addr}\na@b.fr\nc@d.fr\nsujet\n");
+    tool.stdin.take().unwrap().write_all(&[text.as_bytes(), answers, b"\n"].concat()).ok();
     let out = tool.wait_with_output().unwrap();
     // libère le serveur si l'outil ne s'y est pas connecté
     TcpStream::connect(addr).ok();
@@ -48,21 +48,24 @@ fn assert_received((out, received): &(Output, String), expected: &[&str]) {
 
 #[test]
 fn plain_mail_keeps_the_chosen_date_and_the_accents() {
-    let result = answer(OK, "1", &["Thu, 27 Oct 2011 11:22:51 +0100", "Votre reçu est joint."]);
-    let expected = [
-        "MAIL FROM:<a@b.fr>\r\nRCPT TO:<c@d.fr>\r\n",
-        "\r\nDate: Thu, 27 Oct 2011 11:22:51 +0100\r\n",
-        "\r\nMessage-ID: <",
-        "\r\nContent-Type: text/plain; charset=utf-8\r\n",
-        "\r\n\r\nVotre re=C3=A7u est joint.\r\n",
-    ];
-    assert_received(&result, &expected);
+    // tapés en UTF-8, puis en Latin-1
+    for message in ["Votre reçu est joint.".as_bytes(), b"Votre re\xe7u est joint."] {
+        let result = answer(OK, "1", &[b"Thu, 27 Oct 2011 11:22:51 +0100\n", message].concat());
+        let expected = [
+            "MAIL FROM:<a@b.fr>\r\nRCPT TO:<c@d.fr>\r\n",
+            "\r\nDate: Thu, 27 Oct 2011 11:22:51 +0100\r\n",
+            "\r\nMessage-ID: <",
+            "\r\nContent-Type: text/plain; charset=utf-8\r\n",
+            "\r\n\r\nVotre re=C3=A7u est joint.\r\n",
+        ];
+        assert_received(&result, &expected);
+    }
 }
 
 #[test]
 fn html_page_comes_from_a_file_and_keeps_its_bytes() {
     let page = file("latin1.html", b"<meta charset=latin1>\xe9t\xe9");
-    let result = answer(OK, "2", &["", page.to_str().unwrap()]);
+    let result = answer(OK, "2", format!("\n{}", page.display()).as_bytes());
     fs::remove_file(page).unwrap();
     // sans réponse, la date est celle de l'envoi
     let expected = [" +0000\r\n", "\r\nContent-Type: text/html\r\n", "\r\n\r\nPG1ldGEgY2hhcnNldD1sYXRpbjE+6XTp"];
@@ -73,7 +76,7 @@ fn html_page_comes_from_a_file_and_keeps_its_bytes() {
 fn attachment_is_named_without_its_directory() {
     let page = file("page.html", "<b>été</b>\n<i>fin</i>\n".as_bytes());
     let joined = file("joint.bin", b"\0\xff");
-    let result = answer(OK, "3", &["", page.to_str().unwrap(), joined.to_str().unwrap()]);
+    let result = answer(OK, "3", format!("\n{}\n{}", page.display(), joined.display()).as_bytes());
     fs::remove_file(&page).unwrap();
     fs::remove_file(&joined).unwrap();
     let name = joined.file_name().unwrap().to_str().unwrap();
@@ -88,14 +91,14 @@ fn attachment_is_named_without_its_directory() {
 
 #[test]
 fn refused_recipient_is_a_failure() {
-    let (out, _) = answer("220 test\r\n250 ok\r\n250 ok\r\n550 inconnu\r\n221 fin\r\n", "1", &["", "x"]);
+    let (out, _) = answer("220 test\r\n250 ok\r\n250 ok\r\n550 inconnu\r\n221 fin\r\n", "1", b"\nx");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("550"), "{out:?}");
 }
 
 #[test]
 fn mode_4_is_refused_before_any_question() {
-    let (out, _) = answer("", "4", &[]);
+    let (out, _) = answer("", "4", b"");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(!String::from_utf8_lossy(&out.stdout).contains("Serveur"), "{out:?}");
 }
