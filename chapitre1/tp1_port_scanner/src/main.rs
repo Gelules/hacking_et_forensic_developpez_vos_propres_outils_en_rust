@@ -8,7 +8,7 @@ fn probe(addrs: &[SocketAddr], port: u16) -> (char, &'static str) {
     let mut state = ('?', "injoignable");
     for mut addr in addrs.iter().copied() {
         addr.set_port(port);
-        // Linux renvoie un SYN perdu après 1 s, puis 3 s : un délai plus court fausserait le résultat.
+        // Linux renvoie un SYN perdu au bout d'une seconde : 4 s laissent le temps de plusieurs essais.
         match TcpStream::connect_timeout(&addr, Duration::from_secs(4)).map_err(|e| e.kind()) {
             Ok(_) => return ('+', "ouvert"),
             Err(ErrorKind::ConnectionRefused) => state = ('-', "fermé"),
@@ -66,15 +66,30 @@ mod tests {
         assert_eq!(probe(&[local, broadcast], port), ('-', "fermé"));
     }
 
-    #[test]
-    fn signale_un_delai_depasse() {
+    // Une fois la file d'attente pleine, le noyau ignore les demandes de connexion.
+    fn saturated() -> (TcpListener, SocketAddr, Vec<TcpStream>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
-        // Une fois la file d'attente pleine, le noyau ignore les demandes de connexion.
         let mut clients = Vec::new();
         while let Ok(client) = TcpStream::connect_timeout(&addr, Duration::from_millis(200)) {
             clients.push(client);
         }
+        (listener, addr, clients)
+    }
+
+    #[test]
+    fn signale_un_delai_depasse() {
+        let (_listener, addr, _clients) = saturated();
         assert_eq!(probe(&[addr], addr.port()), ('?', "délai dépassé"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn un_seul_syn_perdu_ne_fausse_pas_le_resultat() {
+        let (listener, addr, _clients) = saturated();
+        let state = std::thread::spawn(move || probe(&[addr], addr.port()));
+        std::thread::sleep(Duration::from_millis(500));
+        listener.accept().unwrap();
+        assert_eq!(state.join().unwrap(), ('+', "ouvert"));
     }
 }
