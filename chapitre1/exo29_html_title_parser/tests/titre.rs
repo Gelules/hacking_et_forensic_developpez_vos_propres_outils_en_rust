@@ -55,12 +55,22 @@ fn garde_les_accents_d_une_page_latin1() {
     assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html", LATIN1), "Titre: L’été\n");
     // Serveur qui annonce de l'UTF-8 pour toutes ses pages
     assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html; charset=UTF-8", LATIN1), "Titre: L’été\n");
+    // « É» » est par hasard un caractère UTF-8 valide
+    let page = b"<title>\xc9t\xe9</title>\xabLIBERT\xc9\xbb";
+    assert_eq!(title_of_file("exo29_fortuit.html", page), "Titre: Été\n");
 }
 
 #[test]
-fn un_octet_faux_ne_gate_pas_une_page_utf8() {
-    let page = b"<meta charset=utf-8><meta name=description content='coup\xc3'><title>\xc3\x89t\xc3\xa9</title>";
-    assert_eq!(title_of_file("exo29_coupe.html", page), "Titre: Été\n");
+fn des_octets_faux_ne_gatent_pas_une_page_utf8() {
+    // Description coupée au milieu d'un caractère
+    let page = b"<meta charset=utf-8><meta name=description content='coup\xc3'><title>L\xe2\x80\x99an</title>";
+    assert_eq!(title_of_file("exo29_coupe.html", page), "Titre: L’an\n");
+    // Commentaires des lecteurs en latin-1
+    let page = b"<title>\xc3\x89TAT</title>\xe9 \xe9 \xe9";
+    assert_eq!(title_of_file("exo29_mixte.html", page), "Titre: ÉTAT\n");
+    // U+FFFD écrit tel quel dans une page valide
+    let page = "<title>caf\u{FFFD}</title>".as_bytes();
+    assert_eq!(title_of_file("exo29_remplace.html", page), "Titre: caf\u{FFFD}\n");
 }
 
 #[test]
