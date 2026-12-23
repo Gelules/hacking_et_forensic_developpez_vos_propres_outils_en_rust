@@ -4,5 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-trust-dns-resolver = "0.23"
-tokio = { version = "1", features = ["full"] }
+hickory-resolver = "0.26.4"
+# Absent du code : sans son option std, l'édition de liens de hickory-proto 0.26.4 échoue.
+once_cell = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
