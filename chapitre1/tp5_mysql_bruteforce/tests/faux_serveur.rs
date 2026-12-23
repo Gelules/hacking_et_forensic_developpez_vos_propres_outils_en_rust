@@ -1,9 +1,12 @@
 //! L'outil est lancé contre un faux serveur MySQL, qui vérifie l'empreinte du mot de passe comme un vrai.
 
 use mysql_common::scramble::scramble_native;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::process::{Command, Output};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -58,11 +61,15 @@ fn faux_serveur(bon: &'static str) -> (u16, JoinHandle<usize>) {
 
 /// Lance l'outil avec ce dictionnaire ; rend sa sortie et son rapport.
 fn tp5(serveur: &str, dictionnaire: &[u8]) -> (Output, String) {
-    let nom = format!("{}/{}", env!("CARGO_TARGET_TMPDIR"), serveur.replace(':', "_"));
-    let (dico, rapport) = (format!("{nom}.dico"), format!("{nom}.rapport"));
+    let test = thread::current().name().unwrap().to_owned();
+    // noms propres à chaque test, et qui ne sont pas en UTF-8
+    let [dico, rapport] = [b".dico\xe9", b".rapp\xe9"].map(|fin| {
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(OsStr::from_bytes(&[test.as_bytes(), fin].concat()))
+    });
     fs::write(&dico, dictionnaire).unwrap();
     let sortie = Command::new(env!("CARGO_BIN_EXE_tp5_mysql_bruteforce"))
-        .args([serveur, &dico, &rapport])
+        .arg(serveur)
+        .args([&dico, &rapport])
         .output()
         .unwrap();
     let texte = fs::read_to_string(&rapport).unwrap_or_default();

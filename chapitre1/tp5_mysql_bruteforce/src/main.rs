@@ -5,14 +5,14 @@ use std::io::{sink, BufRead, BufReader, Write};
 use std::time::{Duration, Instant};
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let args: Vec<_> = env::args_os().collect();
     if args.len() < 3 {
-        eprintln!("Usage: {} <serveur[:port]> <dictionnaire> [rapport]", args[0]);
+        eprintln!("Usage: {} <serveur[:port]> <dictionnaire> [rapport]", args[0].display());
         std::process::exit(1);
     }
     // 127.0.0.1 et non localhost : mysql n'essaie que la première adresse d'un nom, souvent ::1
     // ni base, ni requête (max_allowed_packet en évite une) : un compte restreint ou expiré n'y a pas droit
-    let url = format!("mysql://root@{}/?prefer_socket=false&max_allowed_packet=16777216", args[1])
+    let url = format!("mysql://root@{}/?prefer_socket=false&max_allowed_packet=16777216", args[1].display())
         .replace("@localhost:", "@127.0.0.1:")
         .replace("@localhost/", "@127.0.0.1/");
     let server = OptsBuilder::from_opts(Opts::from_url(&url).expect("Serveur invalide"))
