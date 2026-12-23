@@ -175,8 +175,9 @@ fn waits_for_the_end_of_a_session_before_the_next_payload() {
         listener.accept().is_err()
     });
     let (_, stdout, _) = fuzz(&[&address]);
-    assert!(server.join().unwrap(), "session ouverte avant la fin de la précédente");
+    // Avant join(), qui attendrait sans fin un outil arrêté sans s'être connecté.
     assert_eq!(crashes(&stdout), ["11 bytes for MKD"]);
+    assert!(server.join().unwrap(), "session ouverte avant la fin de la précédente");
 }
 
 #[test]
@@ -196,8 +197,10 @@ fn refused_login_is_an_error_and_not_a_crash() {
         logins += (command == "PASS s:cret\r\n") as u32;
         if logins == 3 { Reply("530 Login incorrect") } else { healthy(command) }
     };
-    let (code, stdout, stderr) = fuzz(&[&serve(BANNER, react).0, "eni", "s:cret"]);
+    let (address, commands) = serve(BANNER, react);
+    let (code, stdout, stderr) = fuzz(&[&address, "eni", "s:cret"]);
     assert_eq!(code, Some(1));
+    assert!(commands.lock().unwrap().starts_with(&["USER eni\r\n", "PASS s:cret\r\n"].map(String::from)));
     assert!(crashes(&stdout).is_empty(), "{stdout}");
     assert!(stderr.contains("530 Login incorrect") && stderr.contains("21 bytes for MKD"), "{stderr}");
 }
@@ -205,7 +208,7 @@ fn refused_login_is_an_error_and_not_a_crash() {
 #[test]
 fn missing_server_is_an_error_and_not_a_crash() {
     let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    let (code, stdout, stderr) = fuzz(&[&free.to_string()]);
+    let (code, stdout, stderr) = fuzz(&[&free.to_string(), "ftp", "ftp"]);
     assert_eq!(code, Some(1));
     assert!(crashes(&stdout).is_empty(), "{stdout}");
     assert!(!stderr.is_empty() && !stderr.contains("panicked"), "{stderr}");

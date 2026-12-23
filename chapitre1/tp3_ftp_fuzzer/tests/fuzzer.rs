@@ -165,9 +165,9 @@ fn waits_for_the_end_of_a_session_before_the_next_payload() {
         listener.accept().is_err()
     });
     let (_, stdout, _) = fuzz(&address);
+    // Avant join(), qui attendrait sans fin un outil arrêté sans s'être connecté.
+    assert!(stdout.contains("Crash potentiel: MKD avec 21 octets"), "{stdout}");
     assert!(server.join().unwrap(), "session ouverte avant la fin de la précédente");
-    let last = stdout.lines().last().unwrap();
-    assert!(last.contains("Crash") && last.contains("MKD avec 21 octets"), "{last}");
 }
 
 #[test]
