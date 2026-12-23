@@ -55,6 +55,10 @@ mod win {
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     use windows::Win32::System::Threading::*;
 
+    /// winnt.h aligne CONTEXT sur 16 octets, windows 0.58 seulement sur 8.
+    #[repr(align(16))]
+    struct Context(CONTEXT);
+
     pub fn create_and_debug(exe_path: &str) {
         unsafe {
             let mut si: STARTUPINFOA = mem::zeroed();
@@ -139,17 +143,21 @@ mod win {
             Err(_) => return,
         };
 
-        let mut context: CONTEXT = mem::zeroed();
-        context.ContextFlags = CONTEXT_FLAGS(0x10001F); // CONTEXT_ALL (AMD64)
+        let mut context = Context(CONTEXT::default());
+        let context = &mut context.0;
+        context.ContextFlags = CONTEXT_FULL_AMD64 | CONTEXT_DEBUG_REGISTERS_AMD64;
 
-        if GetThreadContext(thread, &mut context).is_ok() {
-            println!("    RIP: 0x{:016x}", context.Rip);
-            println!("    RSP: 0x{:016x}", context.Rsp);
-            println!("    RBP: 0x{:016x}", context.Rbp);
-            println!("    RAX: 0x{:016x}", context.Rax);
-            println!("    RBX: 0x{:016x}", context.Rbx);
-            println!("    RCX: 0x{:016x}", context.Rcx);
-            println!("    RDX: 0x{:016x}", context.Rdx);
+        match GetThreadContext(thread, context) {
+            Ok(()) => {
+                println!("    RIP: 0x{:016x}", context.Rip);
+                println!("    RSP: 0x{:016x}", context.Rsp);
+                println!("    RBP: 0x{:016x}", context.Rbp);
+                println!("    RAX: 0x{:016x}", context.Rax);
+                println!("    RBX: 0x{:016x}", context.Rbx);
+                println!("    RCX: 0x{:016x}", context.Rcx);
+                println!("    RDX: 0x{:016x}", context.Rdx);
+            }
+            Err(e) => eprintln!("    Registres illisibles : {e}"),
         }
         let _ = CloseHandle(thread);
     }
