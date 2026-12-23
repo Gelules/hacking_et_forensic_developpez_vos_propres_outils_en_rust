@@ -1,9 +1,9 @@
 use native_tls::{Identity, TlsAcceptor};
 use rcgen::{date_time_ymd, string::BmpString, BasicConstraints, CertificateParams, CertifiedIssuer, DnType, DnValue, IsCa, KeyPair};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn authority(name: &str) -> CertifiedIssuer<'static, KeyPair> {
     let mut params = CertificateParams::default();
@@ -12,9 +12,9 @@ fn authority(name: &str) -> CertifiedIssuer<'static, KeyPair> {
     CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap()
 }
 
-/// Page latin-1 plus longue qu'une lecture de 4096 octets.
+/// Page latin-1 plus longue que ce que retient un tube, 64 Kio.
 fn page() -> Vec<u8> {
-    [b"HTTP/1.0 200 OK\r\n\r\n".as_slice(), &b"d\xe9j\xe0 vu ".repeat(1000), b"fin"].concat()
+    [b"HTTP/1.0 200 OK\r\n\r\n".as_slice(), &b"d\xe9j\xe0 vu ".repeat(20_000), b"fin"].concat()
 }
 
 /// Rend l'outil, prêt à joindre un serveur TLS local dont le certificat, au nom de `name`, expire en `year`.
@@ -85,5 +85,18 @@ fn refuse_un_certificat_expire_d_un_autre_hote_ou_d_une_autre_autorite() {
         assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
         assert!(String::from_utf8_lossy(&out.stderr).contains("Connexion TLS refusée"));
         assert!(out.stdout.is_empty(), "{}", out.stdout.escape_ascii());
+    }
+}
+
+#[test]
+fn signale_une_sortie_fermee() {
+    // Dès le début, puis pendant la page, qui commence à la huitième ligne
+    for lines in [0, 8] {
+        let mut tool = tool(&format!("exo41_ferme{lines}"), "127.0.0.1", 4000, true, true);
+        let mut tool = tool.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        BufReader::new(tool.stdout.take().unwrap()).lines().take(lines).for_each(drop);
+        let out = tool.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("BrokenPipe"));
     }
 }
