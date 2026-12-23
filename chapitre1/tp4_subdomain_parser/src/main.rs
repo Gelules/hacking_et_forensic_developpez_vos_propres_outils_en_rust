@@ -1,23 +1,36 @@
 use regex::Regex;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::env;
+use std::error::Error;
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
     let url = env::args().nth(1).unwrap_or_else(|| {
         eprintln!("Usage: tp4_subdomain_parser <url>");
         std::process::exit(1);
     });
-    let body = reqwest::blocking::get(&url).unwrap().text().unwrap();
-    let domain = url.replace("http://", "").replace("https://", "");
-    let domain = domain.split('/').next().unwrap();
-    let pattern = format!(r"[a-zA-Z0-9\-]+\.{}", regex::escape(domain));
-    let re = Regex::new(&pattern).unwrap();
-    let mut found: HashSet<String> = HashSet::new();
-    for cap in re.find_iter(&body) {
-        found.insert(cap.as_str().to_lowercase());
-    }
-    println!("Sous-domaines trouvés pour {domain}:");
+    let url = reqwest::Url::parse(&url)?;
+    let host = url.host_str().ok_or("URL sans nom d'hôte")?;
+    // Comme dans le livre, www.icq.com donne icq.com ; un domaine nu reste entier.
+    let domain = match host.split_once('.') {
+        Some((_, parent)) if parent.contains('.') => parent,
+        _ => host,
+    };
+    let body = reqwest::blocking::get(url.clone())?
+        .error_for_status()?
+        .text()?;
+
+    // Après « % » ou « \ », le début du nom est un caractère encodé : %2Fwww donnerait « 2fwww ».
+    let re = Regex::new(r"(?:^|[^\w.%\\-])([\w.-]+)")?;
+    let suffixe = format!(".{domain}");
+    let www = format!("www.{domain}");
+    let found: BTreeSet<String> = re
+        .captures_iter(&body)
+        .map(|cap| cap[1].trim_end_matches('.').to_lowercase())
+        .filter(|nom| nom.ends_with(&suffixe) && *nom != www)
+        .collect();
+    println!("Sous-domaines trouvés pour {domain} (hors www):");
     for sub in &found {
         println!("  {sub}");
     }
+    Ok(())
 }
