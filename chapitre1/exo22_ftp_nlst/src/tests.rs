@@ -25,9 +25,8 @@ fn serve(ip: &'static str, ending: &'static str) -> (String, JoinHandle<Vec<Stri
                 "USER" => "331 mot de passe".to_string(),
                 "PASS" => "230 connecte".to_string(),
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
-                // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
-                "PASV" if address.is_ipv6() => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
-                "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
+                // En IPv4 seulement. Comme derrière un NAT, rien n'écoute à l'adresse annoncée.
+                "PASV" if address.is_ipv4() => format!("227 mode passif (127,0,0,2,{},{})", port >> 8, port & 255),
                 "NLST" => {
                     client.get_mut().write_all(b"150 liste\r\n").unwrap();
                     let names = b"welcome.msg\r\n\xe9t\xe9.txt\r\npub\tvieux\r\npub\r\n avec espaces \r\n";

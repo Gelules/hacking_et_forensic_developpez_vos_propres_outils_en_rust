@@ -79,9 +79,8 @@ fn serve(ip: &'static str, tree: Tree) -> String {
                     "250 ok".to_string()
                 }
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
-                // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
-                "PASV" if address.is_ipv6() => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
-                "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
+                // En IPv4 seulement. Comme derrière un NAT, rien n'écoute à l'adresse annoncée.
+                "PASV" if address.is_ipv4() => format!("227 mode passif (127,0,0,2,{},{})", port >> 8, port & 255),
                 "LIST" => {
                     client.get_mut().write_all(b"150 liste\r\n").unwrap();
                     passive.accept().unwrap().0.write_all(&bytes(find(&cwd).unwrap())).unwrap();

@@ -10,6 +10,8 @@ fn run(address: &str, out: &mut impl Write) -> Result<(), Box<dyn Error>> {
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
+    // Comme ftplib : de l'adresse annoncée par PASV, seul le port sert.
+    ftp.set_passive_nat_workaround(true);
     ftp.login("anonymous", "anonymous@")?;
     // list() décode en UTF-8 et altère les autres noms : on lit les octets.
     let (_, mut stream) = ftp.custom_data_command("LIST", &[Status::AboutToSend, Status::AlreadyOpen])?;

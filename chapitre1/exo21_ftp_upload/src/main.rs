@@ -16,6 +16,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
+    // Comme ftplib : de l'adresse annoncée par PASV, seul le port sert.
+    ftp.set_passive_nat_workaround(true);
     ftp.login(&args[2], &args[3])?;
     if let Some(dir) = args.get(5) {
         ftp.cwd(dir)?;

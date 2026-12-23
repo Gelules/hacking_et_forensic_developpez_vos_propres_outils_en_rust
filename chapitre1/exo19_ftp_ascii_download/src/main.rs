@@ -13,6 +13,8 @@ fn run(address: &str, local: &Path) -> Result<(), Box<dyn Error>> {
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
+    // Comme ftplib : de l'adresse annoncée par PASV, seul le port sert.
+    ftp.set_passive_nat_workaround(true);
     ftp.login("anonymous", "anonymous@")?;
     ftp.transfer_type(FileType::Ascii(FormatControl::Default))?;
     let mut text = Vec::new();

@@ -13,6 +13,8 @@ fn run(address: &str, local: &Path, out: &mut impl Write) -> Result<(), Box<dyn 
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
+    // Comme ftplib : de l'adresse annoncée par PASV, seul le port sert.
+    ftp.set_passive_nat_workaround(true);
     ftp.login("anonymous", "anonymous@")?;
     ftp.transfer_type(FileType::Binary)?;
     // Comme dans le livre, 0 veut dire que la taille est inconnue.

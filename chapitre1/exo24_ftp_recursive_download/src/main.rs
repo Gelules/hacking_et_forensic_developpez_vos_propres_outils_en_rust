@@ -104,6 +104,8 @@ fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
+    // Comme ftplib : de l'adresse annoncée par PASV, seul le port sert.
+    ftp.set_passive_nat_workaround(true);
     ftp.set_encoding(Latin1);
     ftp.login("anonymous", "anonymous@")?;
     ftp.transfer_type(FileType::Binary)?;
