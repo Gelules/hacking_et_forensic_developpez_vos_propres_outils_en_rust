@@ -35,6 +35,7 @@ fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
                 "EPSV" => format!("229 mode passif (|||{port}|)"),
                 // En IPv4 seulement. Comme derrière un NAT, rien n'écoute à l'adresse annoncée.
                 "PASV" if address.is_ipv4() => format!("227 mode passif (127,0,0,2,{},{})", port >> 8, port & 255),
+                "STOR" if commands.contains(&"CWD plein".to_string()) => "552 quota depasse".to_string(),
                 "STOR" => {
                     client.get_mut().write_all(b"150 pret a recevoir\r\n").unwrap();
                     passive.accept().unwrap().0.read_to_end(&mut stored).unwrap();
@@ -54,14 +55,17 @@ fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
     (address.to_string(), server)
 }
 
-/// Lance l'outil ; None s'il n'a pas fini en 5 s.
+/// Lance l'outil, dont l'entrée standard donne un octet puis reste ouverte ; None s'il n'a pas fini en 5 s.
 fn upload(args: &[&str]) -> Option<Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_exo21_ftp_upload"))
         .args(args)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    // Échoue si l'outil a déjà fini.
+    let _ = child.stdin.as_ref().unwrap().write_all(b"x");
     for _ in 0..500 {
         if child.try_wait().unwrap().is_some() {
             return Some(child.wait_with_output().unwrap());
@@ -120,6 +124,36 @@ fn missing_remote_folder_is_an_error_and_nothing_is_stored() {
     let output = output.unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("550 dossier absent"));
+    let (commands, _) = server.join().unwrap();
+    assert!(!commands.iter().any(|c| c.starts_with("STOR")), "{commands:?}");
+}
+
+/// L'envoi vers « plein » est refusé : code 1 et réponse du serveur.
+fn refused(path: &str) {
+    let output = upload(&[&serve("127.0.0.1").0, "ftp", "secret", path, "plein"]).expect("l'outil ne rend pas la main");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert!(error.contains("552 quota depasse"), "{error}");
+}
+
+#[test]
+fn refused_upload_is_an_error() {
+    let (dir, _) = local_file("exo21-refus");
+    refused(dir.join("image.bin").to_str().unwrap());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn upload_starts_before_the_end_of_the_file() {
+    refused("/dev/stdin");
+}
+
+#[test]
+fn local_folder_is_refused_before_creating_a_remote_file() {
+    let (address, server) = serve("127.0.0.1");
+    let output = upload(&[&address, "ftp", "secret", env!("CARGO_TARGET_TMPDIR")]).unwrap();
+    assert_eq!(output.status.code(), Some(1));
     let (commands, _) = server.join().unwrap();
     assert!(!commands.iter().any(|c| c.starts_with("STOR")), "{commands:?}");
 }

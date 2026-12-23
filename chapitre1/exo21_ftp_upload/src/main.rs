@@ -1,6 +1,7 @@
 use std::env;
 use std::error::Error;
-use std::fs;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 use suppaftp::types::FileType;
@@ -25,10 +26,12 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     if let Some(dir) = args.get(5) {
         ftp.cwd(dir)?;
     }
-    let content = fs::read(&args[4])?;
+    let mut content = BufReader::new(File::open(&args[4])?);
+    // Un dossier s'ouvre mais ne se lit pas : l'erreur doit venir avant la création du fichier distant.
+    content.fill_buf()?;
     let name = Path::new(&args[4]).file_name().and_then(|n| n.to_str()).ok_or("nom de fichier absent")?;
     ftp.transfer_type(FileType::Binary)?;
-    ftp.put_file(name, &mut content.as_slice())?;
+    ftp.put_file(name, &mut content)?;
     println!("Fichier {name} uploadé");
     ftp.quit()?;
     Ok(())
