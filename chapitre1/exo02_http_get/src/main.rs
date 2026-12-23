@@ -18,7 +18,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{Shutdown, TcpListener};
     use std::time::Duration;
 
     #[test]
@@ -27,11 +27,16 @@ mod tests {
         let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let (mut server, _) = listener.accept().unwrap();
-        server.write_all(b"HTTP/1.0 200 OK\r\n\r\ncaf\xe9").unwrap();
+        server.write_all(&[b'\xe9'; 3000]).unwrap();
 
-        let mut out = Vec::new();
+        let mut out = io::BufWriter::new(Vec::new());
         fetch(&mut stream, &mut out).unwrap();
 
-        assert_eq!(out, b"HTTP/1.0 200 OK\r\n\r\ncaf\xe9");
+        // get_ref() ne montre que ce qui est vraiment sorti du tampon.
+        assert!(*out.get_ref() == [b'\xe9'; 2048], "{} octets affichés", out.get_ref().len());
+        stream.shutdown(Shutdown::Write).unwrap();
+        let mut request = String::new();
+        server.read_to_string(&mut request).unwrap();
+        assert_eq!(request, "GET / HTTP/1.0\r\nHost: www.google.com\r\n\r\n");
     }
 }
