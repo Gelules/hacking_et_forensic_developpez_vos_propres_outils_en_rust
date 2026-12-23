@@ -32,6 +32,7 @@ members = [
     "chapitre1/exo29_html_title_parser",
     "chapitre1/exo30_html_entity_parser",
     "chapitre1/exo31_html_charref_parser",
+    "chapitre1/exo31b_html_links",
     "chapitre1/exo32_smtp_send",
     "chapitre1/exo33_smtp_headers",
     "chapitre1/exo34_smtp_attachment",
