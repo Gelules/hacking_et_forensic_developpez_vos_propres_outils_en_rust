@@ -25,6 +25,7 @@ fn main() {
     }
     let thresh = 0.9;
     let mut incomplet = false;
+    let mut trouve = false;
     for key_line in key_file.split(|&c| c == b'\n') {
         // Un « \r » final n'est pas retiré : ce peut être le huitième octet de la clé.
         if matches!(key_line, b"" | b"\r") { continue; }
@@ -42,7 +43,9 @@ fn main() {
         if found / decrypted.len() as f64 > thresh {
             let label = format!("DES({})=", key.escape_ascii());
             io::stdout().write_all(&[label.as_bytes(), &decrypted, b"\n"].concat()).unwrap();
+            trouve = true;
         }
     }
-    if incomplet { std::process::exit(1); }
+    if !trouve { eprintln!("Aucune clé ne donne un texte fait à plus de 90 % de lettres sans accent, de chiffres et de blancs"); }
+    if incomplet || !trouve { std::process::exit(1); }
 }

@@ -31,6 +31,7 @@ fn cles_prises_en_octets() {
     ] {
         let sortie = essaie("octets", cles, chiffre);
         assert_eq!(sortie.stdout, trouve(affichee), "{}", String::from_utf8_lossy(&sortie.stderr));
+        assert!(sortie.status.success());
     }
 }
 
@@ -39,6 +40,14 @@ fn tabulation_verticale_comptee_comme_un_blanc() {
     // « mot\x0bcle1 » : sept caractères sur huit sans elle, sous le seuil de 90 %
     let sortie = essaie("blancs", b"bonjour1\n", "3IQQ3xO09Eo=");
     assert_eq!(sortie.stdout, b"DES(bonjour1)=mot\x0bcle1\n");
+}
+
+#[test]
+fn aucune_cle_au_dessus_du_seuil() {
+    // « mot,cle1 » : sept caractères sur huit
+    let sortie = essaie("seuil", b"bonjour1\n", "BCTJKaog80k=");
+    assert_eq!((&sortie.stdout[..], sortie.status.code()), (&b""[..], Some(1)));
+    assert!(String::from_utf8_lossy(&sortie.stderr).contains("90 %"));
 }
 
 #[test]
@@ -59,11 +68,15 @@ fn base64_sur_plusieurs_lignes() {
 
 #[test]
 fn chiffre_inutilisable_refuse() {
-    // 23 octets au lieu de 24, plus rien une fois retiré ce qui n'est pas du base64, et un bourrage manquant
-    for chiffre in ["OQ5Rc2M6fHtOtZpvJ7bsk82j1z4GNdc=", "?", "OQ5Rc2M6fHs"] {
+    for (chiffre, erreur) in [
+        ("OQ5Rc2M6fHtOtZpvJ7bsk82j1z4GNdc=", "Chiffré de 23 octets"),
+        // plus rien une fois retiré ce qui n'est pas du base64, puis un bourrage manquant
+        ("?", "Chiffré de 0 octets"),
+        ("OQ5Rc2M6fHs", "Chiffré en base64 invalide"),
+    ] {
         let sortie = essaie("tronque", b"bonjour1\n", chiffre);
-        assert!(sortie.stdout.is_empty(), "{}", sortie.stdout.escape_ascii());
-        assert_eq!(sortie.status.code(), Some(1), "{}", String::from_utf8_lossy(&sortie.stderr));
+        assert!(sortie.stderr.starts_with(erreur.as_bytes()), "{}", String::from_utf8_lossy(&sortie.stderr));
+        assert_eq!((&sortie.stdout[..], sortie.status.code()), (&b""[..], Some(1)));
     }
 }
 
