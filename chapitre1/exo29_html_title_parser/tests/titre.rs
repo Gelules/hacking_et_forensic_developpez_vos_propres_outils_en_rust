@@ -65,13 +65,27 @@ fn un_octet_faux_ne_gate_pas_une_page_utf8() {
 
 #[test]
 fn suit_le_jeu_de_caracteres_annonce() {
-    let page = b"<title>\xf0\xd2\xc9\xd7\xc5\xd4</title>";
-    assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html; charset=koi8-r", page), "Titre: Привет\n");
-    let page = b"<meta http-equiv=Content-Type content='text/html; charset=KOI8-R'><title>\xf0\xd2\xc9\xd7\xc5\xd4</title>";
+    // En KOI8-R, « её » est aussi de l'UTF-8 valide
+    let page = b"<title>\xc5\xa3</title>";
+    assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html; charset=koi8-r", page), "Titre: её\n");
+    // Le script est en UTF-8, pas la page
+    let page = b"<script charset=utf-8></script><meta http-equiv=Content-Type content='text/html; Charset=\"KOI8-R\"'><title>\xf0\xd2\xc9\xd7\xc5\xd4</title>";
     assert_eq!(title_of_file("exo29_koi8.html", page), "Titre: Привет\n");
-    // Page UTF-8 dont la balise annonce à tort de l'UTF-16
-    let page = "<meta charset=utf-16><title>été</title>".as_bytes();
-    assert_eq!(title_of_file("exo29_utf16.html", page), "Titre: été\n");
+    // L'ISO-2022-JP n'a que des octets ASCII
+    let page = b"<meta charset=iso-2022-jp><title>\x1b$BF|K\\8l\x1b(B</title>";
+    assert_eq!(title_of_file("exo29_iso2022.html", page), "Titre: 日本語\n");
+}
+
+#[test]
+fn reconnait_une_page_utf8_mal_annoncee() {
+    for (head, title) in [
+        ("<script charset=iso-8859-1></script><meta charset=utf-8>", "été"),
+        ("<meta charset=iso-8859-1>", "été"),
+        ("<meta charset=utf-16>", "ete"),
+    ] {
+        let page = format!("{head}<title>{title}</title>");
+        assert_eq!(title_of_file("exo29_utf8.html", page.as_bytes()), format!("Titre: {title}\n"), "{head}");
+    }
 }
 
 #[test]
