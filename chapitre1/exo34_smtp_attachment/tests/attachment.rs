@@ -1,15 +1,15 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Command, Output};
-use std::{env, fs, process, thread};
+use std::{fs, thread};
 
-/// Joint un fichier photo.png, créé dans un dossier propre au test, à un message destiné
-/// à un faux serveur SMTP qui envoie d'avance toutes ses réponses.
-/// Rend la sortie de l'outil et ce que le serveur a reçu.
-fn send(test: &str, replies: &'static str) -> (Output, String) {
-    let dir = env::temp_dir().join(format!("exo34_{test}_{}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    let file = dir.join("photo.png");
+const OK: &str = "220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 fin\r\n";
+
+/// Joint un fichier à un message destiné à un faux serveur SMTP qui envoie d'avance toutes
+/// ses réponses. Rend la sortie de l'outil et ce que le serveur a reçu.
+fn send(name: &str, replies: &'static str) -> (Output, String) {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::write(&file, b"\x89PNG\r\n\x1a\n").unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
@@ -25,7 +25,6 @@ fn send(test: &str, replies: &'static str) -> (Output, String) {
         .arg(&file)
         .output()
         .unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     // libère le serveur si l'outil ne s'y est pas connecté
     TcpStream::connect(addr).ok();
     (out, received.join().unwrap())
@@ -33,8 +32,7 @@ fn send(test: &str, replies: &'static str) -> (Output, String) {
 
 #[test]
 fn names_the_file_without_its_directory() {
-    let replies = "220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 fin\r\n";
-    let (out, received) = send("name", replies);
+    let (out, received) = send("photo.png", OK);
     assert!(out.status.success(), "{out:?}");
     for line in [
         "\r\nContent-Disposition: attachment; filename=\"photo.png\"\r\n",
@@ -46,8 +44,15 @@ fn names_the_file_without_its_directory() {
 }
 
 #[test]
+fn mail_is_attached_as_a_plain_file() {
+    let (out, received) = send("courriel.eml", OK);
+    assert!(out.status.success(), "{out:?}");
+    assert!(received.contains("\r\nContent-Type: application/octet-stream\r\n"), "{received}");
+}
+
+#[test]
 fn refused_recipient_is_a_failure() {
-    let (out, _) = send("refused", "220 test\r\n250 ok\r\n250 ok\r\n550 inconnu\r\n221 fin\r\n");
+    let (out, _) = send("refus.txt", "220 test\r\n250 ok\r\n250 ok\r\n550 inconnu\r\n221 fin\r\n");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("550"), "{out:?}");
 }

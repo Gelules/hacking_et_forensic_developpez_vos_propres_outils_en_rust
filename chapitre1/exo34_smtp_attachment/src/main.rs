@@ -13,8 +13,9 @@ fn main() {
     let path = Path::new(&args[4]);
     let filebody = fs::read(path).unwrap();
     let filename = path.file_name().unwrap().to_string_lossy().into_owned();
-    let mime = mime_guess::from_path(path).first_or_octet_stream();
-    let content_type = ContentType::parse(mime.as_ref()).unwrap();
+    // lettre encode la pièce jointe, ce que la RFC 2045 (6.4) interdit pour un type message/… (.eml, .mht)
+    let mime = mime_guess::from_path(path).first_raw().filter(|m| !m.starts_with("message/"));
+    let content_type = ContentType::parse(mime.unwrap_or("application/octet-stream")).unwrap();
     let attachment = Attachment::new(filename).body(filebody, content_type);
     let email = Message::builder()
         .from(args[2].parse().expect("adresse <from> invalide"))
