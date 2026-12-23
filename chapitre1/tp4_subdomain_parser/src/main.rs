@@ -26,7 +26,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let www = format!("www.{domain}");
     let found: BTreeSet<String> = re
         .captures_iter(&body)
-        .map(|cap| cap[1].to_lowercase())
+        // Url met le nom en minuscules, et ses accents sous la même forme encodée que `domain`.
+        .filter_map(|cap| reqwest::Url::parse(&format!("http://{}", &cap[1])).ok())
+        .filter_map(|url| url.host_str().map(String::from))
         .filter(|nom| nom.ends_with(&suffixe) && *nom != www)
         .collect();
     println!("Sous-domaines trouvés pour {domain} (hors www):");

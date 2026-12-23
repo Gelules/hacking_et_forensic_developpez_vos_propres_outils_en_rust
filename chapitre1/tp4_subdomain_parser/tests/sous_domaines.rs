@@ -69,10 +69,12 @@ fn sous_domaines_reels_et_eux_seuls() {
 
 #[test]
 fn domaine_cherche() {
-    let page = "http://news.bbc.co.uk/ http://www.amazon.co.uk/ http://ftp.www.com/";
+    let page = "http://news.bbc.co.uk/ http://www.amazon.co.uk/ http://ftp.www.com/ \
+        http://FTP.CAFÉ.fr/ http://www.café.fr/";
     for (url, domaine, nom) in [
         ("http://bbc.co.uk/", "bbc.co.uk", "news.bbc.co.uk"),
         ("http://www.com/", "www.com", "ftp.www.com"),
+        ("http://café.fr/", "xn--caf-dma.fr", "ftp.xn--caf-dma.fr"),
     ] {
         let sortie = lancer(url, "200 OK", page);
         let attendu = format!("Sous-domaines trouvés pour {domaine} (hors www):\n  {nom}\n");
