@@ -1,20 +1,33 @@
-use id3::{Tag, TagLike};
+use id3::TagLike;
 use std::env;
+use std::process::ExitCode;
 
-fn main() {
-    let file = env::args().nth(1).unwrap_or_else(|| {
+fn main() -> ExitCode {
+    let file = env::args_os().nth(1).unwrap_or_else(|| {
         eprintln!("Usage: script09_mp3_metadata <fichier.mp3>");
         std::process::exit(1);
     });
-    match Tag::read_from_path(&file) {
-        Ok(tag) => {
-            println!("Artiste: {}", tag.artist().unwrap_or("inconnu"));
-            println!("Album: {}", tag.album().unwrap_or("inconnu"));
-            println!("Titre: {}", tag.title().unwrap_or("inconnu"));
-            if let Some(year) = tag.year() {
-                println!("Année: {year}");
-            }
-        }
-        Err(e) => eprintln!("Erreur de lecture des tags: {e}"),
+    let mut code = ExitCode::SUCCESS;
+    let tag = id3::v1v2::read_from_path(&file).unwrap_or_else(|e| {
+        eprintln!("Erreur de lecture des tags: {e}");
+        let Some(partial) = e.partial_tag else {
+            std::process::exit(1);
+        };
+        eprintln!("Lecture partielle : les tags placés après l'erreur manquent.");
+        code = ExitCode::FAILURE;
+        partial
+    });
+
+    // La crate id3 met un octet nul entre plusieurs valeurs, et dans « AC/DC » en ID3v2.3.
+    let show = |value: Option<&str>| {
+        let value = value.unwrap_or("inconnu");
+        value.trim_end_matches('\0').replace('\0', "/")
+    };
+    println!("Artiste: {}", show(tag.artist()));
+    println!("Album: {}", show(tag.album()));
+    println!("Titre: {}", show(tag.title()));
+    if let Some(year) = tag.year().or_else(|| tag.date_recorded().map(|d| d.year)) {
+        println!("Année: {year}");
     }
+    code
 }
