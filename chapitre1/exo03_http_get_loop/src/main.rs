@@ -32,9 +32,10 @@ mod tests {
     #[test]
     fn affiche_a_l_identique_un_caractere_coupe_entre_deux_lectures() {
         let mut stream = (&b"caf\xc3"[..]).chain(&b"\xa9 \xe9"[..]);
-        let mut out = Vec::new();
+        let mut out = io::BufWriter::new(Vec::new());
         receive(&mut stream, &mut out).unwrap();
-        assert_eq!(out, b"caf\xc3\xa9 \xe9");
+        // get_ref() ne montre que ce qui est vraiment sorti du tampon.
+        assert_eq!(out.get_ref(), b"caf\xc3\xa9 \xe9");
     }
 
     #[test]
