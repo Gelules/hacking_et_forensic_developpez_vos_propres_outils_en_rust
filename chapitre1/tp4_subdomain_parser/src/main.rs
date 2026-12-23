@@ -10,9 +10,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     let url = reqwest::Url::parse(&url)?;
     let host = url.host_str().ok_or("URL sans nom d'hôte")?;
-    // Comme dans le livre, www.icq.com donne icq.com ; un domaine nu reste entier.
-    let domain = match host.split_once('.') {
-        Some((_, parent)) if parent.contains('.') => parent,
+    // Comme dans le livre, www.icq.com donne icq.com ; bbc.co.uk et www.com restent entiers.
+    let domain = match host.strip_prefix("www.") {
+        Some(parent) if parent.contains('.') => parent,
         _ => host,
     };
     let body = reqwest::blocking::get(url.clone())?

@@ -68,6 +68,19 @@ fn sous_domaines_reels_et_eux_seuls() {
 }
 
 #[test]
+fn domaine_cherche() {
+    let page = "http://news.bbc.co.uk/ http://www.amazon.co.uk/ http://ftp.www.com/";
+    for (url, domaine, nom) in [
+        ("http://bbc.co.uk/", "bbc.co.uk", "news.bbc.co.uk"),
+        ("http://www.com/", "www.com", "ftp.www.com"),
+    ] {
+        let sortie = lancer(url, "200 OK", page);
+        let attendu = format!("Sous-domaines trouvés pour {domaine} (hors www):\n  {nom}\n");
+        assert_eq!(String::from_utf8_lossy(&sortie.stdout), attendu);
+    }
+}
+
+#[test]
 fn page_d_erreur_http_signalee() {
     let sortie = lancer("http://www.icq.com", "403 Forbidden", "refus");
     assert!(sortie.stdout.is_empty());
