@@ -1,19 +1,43 @@
 use std::env;
+use std::error::Error;
 use std::fs;
-use std::io::Cursor;
-use suppaftp::FtpStream;
+use std::path::Path;
+use suppaftp::types::FileType;
+use suppaftp::{FtpStream, Mode};
+
+fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+    let host = &args[1];
+    let address = if host.matches(':').count() == 1 || host.contains("]:") {
+        host.clone()
+    } else {
+        format!("{host}:21")
+    };
+    let mut ftp = FtpStream::connect(address)?;
+    if ftp.get_ref().peer_addr()?.is_ipv6() {
+        ftp.set_mode(Mode::ExtendedPassive);
+    }
+    ftp.login(&args[2], &args[3])?;
+    if let Some(dir) = args.get(5) {
+        ftp.cwd(dir)?;
+    }
+    let content = fs::read(&args[4])?;
+    let name = Path::new(&args[4]).file_name().and_then(|n| n.to_str()).ok_or("nom de fichier absent")?;
+    ftp.transfer_type(FileType::Binary)?;
+    ftp.put_file(name, &mut content.as_slice())?;
+    println!("Fichier {name} uploadé");
+    ftp.quit()?;
+    Ok(())
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        eprintln!("Usage: {} <serveur> <user> <pass> <fichier>", args[0]);
+        eprintln!("Usage: {} <serveur[:port]> <user> <pass> <fichier> [dossier distant]", args[0]);
         std::process::exit(1);
     }
-    let mut ftp = FtpStream::connect(format!("{}:21", args[1])).unwrap();
-    ftp.login(&args[2], &args[3]).unwrap();
-    let content = fs::read(&args[4]).unwrap();
-    let mut reader = Cursor::new(content);
-    ftp.put_file(&args[4], &mut reader).unwrap();
-    println!("Fichier {} uploadé", args[4]);
-    ftp.quit().unwrap();
+    if let Err(e) = run(&args) {
+        eprintln!("Erreur: {e}");
+        std::process::exit(1);
+    }
 }
