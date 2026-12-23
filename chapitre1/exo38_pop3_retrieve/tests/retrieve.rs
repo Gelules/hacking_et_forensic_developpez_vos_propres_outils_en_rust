@@ -1,3 +1,4 @@
+use exo38_pop3_retrieve::{connect, Pop3};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Command, Output, Stdio};
@@ -62,4 +63,15 @@ fn refused_or_cut_replies_are_failures() {
         assert_eq!(out.status.code(), Some(1), "{reason}: {out:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains(reason), "{reason}: {out:?}");
     }
+}
+
+#[test]
+fn silent_server_is_a_failure() {
+    let listener = TcpListener::bind("[::1]:0").unwrap();
+    let (host, stream) = connect("::1", listener.local_addr().unwrap().port()).unwrap();
+    assert_eq!(host, "::1");
+    assert!(stream.read_timeout().unwrap().is_some());
+    stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let error = Pop3::login(stream, "moi", "secret").err().unwrap();
+    assert_eq!(error.to_string(), "aucune réponse du serveur");
 }

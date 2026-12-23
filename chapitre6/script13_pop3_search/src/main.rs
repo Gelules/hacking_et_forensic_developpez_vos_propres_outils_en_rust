@@ -1,8 +1,7 @@
-use exo38_pop3_retrieve::{address, Pop3};
+use exo38_pop3_retrieve::{connect, Pop3};
 use mailparse::MailHeaderMap;
 use native_tls::TlsConnector;
 use std::error::Error;
-use std::net::TcpStream;
 use std::{env, fs};
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
@@ -11,8 +10,8 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let keywords: Vec<String> = String::from_utf8(keywords)
         .unwrap_or_else(|e| e.into_bytes().into_iter().map(char::from).collect())
         .lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
-    let (host, port) = address(&args[1], 995);
-    let stream = TlsConnector::new()?.connect(host, TcpStream::connect((host, port))?)?;
+    let (host, stream) = connect(&args[1], 995)?;
+    let stream = TlsConnector::new()?.connect(host, stream)?;
     let mut pop = Pop3::login(stream, &args[2], &args[3])?;
     let (_, list) = pop.multiline("LIST")?;
     let count = list.split_inclusive(|&b| b == b'\n').count();

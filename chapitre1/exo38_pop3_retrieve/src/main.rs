@@ -1,11 +1,10 @@
-use exo38_pop3_retrieve::{address, Pop3};
+use exo38_pop3_retrieve::{connect, Pop3};
 use std::env;
 use std::error::Error;
 use std::io::{self, Write};
-use std::net::TcpStream;
 
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
-    let stream = TcpStream::connect(address(&args[1], 110))?;
+    let (_, stream) = connect(&args[1], 110)?;
     let mut pop = Pop3::login(stream, &args[2], &args[3])?;
     let stat = pop.command("STAT")?;
     let mut numbers = stat.split_whitespace().skip(1).map(str::parse::<usize>);

@@ -1,6 +1,8 @@
 //! Dialogue POP3 (RFC 1939), partagé avec exo39 et script13.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
 
 pub struct Pop3<S>(BufReader<S>);
 
@@ -48,19 +50,22 @@ impl<S: Read + Write> Pop3<S> {
 
     fn line(&mut self) -> io::Result<Vec<u8>> {
         let mut line = Vec::new();
-        self.0.read_until(b'\n', &mut line)?;
-        if line.ends_with(b"\n") {
-            Ok(line)
-        } else {
-            Err(io::Error::other("connexion coupée par le serveur"))
+        match self.0.read_until(b'\n', &mut line) {
+            Ok(_) if line.ends_with(b"\n") => Ok(line),
+            Ok(_) => Err(io::Error::other("connexion coupée par le serveur")),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => Err(io::Error::other("aucune réponse du serveur")),
+            Err(e) => Err(e),
         }
     }
 }
 
-/// Lit « serveur[:port] ».
-pub fn address(server: &str, default_port: u16) -> (&str, u16) {
-    match server.split_once(':') {
+/// Se connecte à « serveur[:port] », et rend aussi le nom du serveur, que TLS vérifie.
+pub fn connect(server: &str, default_port: u16) -> io::Result<(&str, TcpStream)> {
+    let (host, port) = match server.split_once(':') {
         Some((host, port)) if !port.contains(':') => (host, port.parse().expect("port invalide")),
         _ => (server, default_port),
-    }
+    };
+    let stream = TcpStream::connect((host, port))?;
+    stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+    Ok((host, stream))
 }
