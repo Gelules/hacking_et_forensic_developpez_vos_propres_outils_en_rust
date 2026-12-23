@@ -157,3 +157,16 @@ fn local_folder_is_refused_before_creating_a_remote_file() {
     let (commands, _) = server.join().unwrap();
     assert!(!commands.iter().any(|c| c.starts_with("STOR")), "{commands:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn argument_not_in_utf8_is_an_error() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let output = Command::new(env!("CARGO_BIN_EXE_exo21_ftp_upload"))
+        .args(["127.0.0.1", "ftp", "secret"])
+        .arg(OsStr::from_bytes(b"\xe9t\xe9.bin"))
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.code() == Some(1) && error.contains("en UTF-8"), "{error}");
+}

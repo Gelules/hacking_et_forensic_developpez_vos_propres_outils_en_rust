@@ -38,7 +38,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let Ok(args) = env::args_os().map(|arg| arg.into_string()).collect::<Result<Vec<_>, _>>() else {
+        eprintln!("Erreur: les arguments doivent être en UTF-8");
+        std::process::exit(1);
+    };
     if args.len() < 5 {
         eprintln!("Usage: {} <serveur[:port]> <user> <pass> <fichier> [dossier distant]", args[0]);
         std::process::exit(1);
