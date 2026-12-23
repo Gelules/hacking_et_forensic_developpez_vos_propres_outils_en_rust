@@ -34,13 +34,28 @@ fn utf8_body_without_charset_is_kept() {
 }
 
 #[test]
-fn multipart_is_refused_after_its_headers() {
-    let mail = b"Subject: x\nContent-Type: multipart/mixed; boundary=B\n\npreambule\n--B\n\ntexte\n--B--\n";
-    let (code, stdout, stderr) = analyze(mail);
-    assert_eq!(code, Some(1));
-    assert!(stdout.contains("Subject: x\n"), "{stdout}");
-    assert!(!stdout.contains("preambule"), "{stdout}");
-    assert!(stderr.contains("multipart"), "{stderr}");
+fn multipart_is_refused_without_reading_its_parts() {
+    let unreadable = "Content-Type: multipart/mixed; boundary=B\n\npreambule\n--B\n sans en-tete\n--B--\n";
+    let nested = |i| format!("Content-Type: multipart/mixed; boundary={i:05}\n\n--{i:05}\n");
+    for mail in [unreadable.to_string(), (0..12000).map(nested).collect()] {
+        let (code, stdout, stderr) = analyze(format!("Subject: x\n{mail}").as_bytes());
+        assert_eq!(code, Some(1), "{stderr}");
+        assert!(stdout.contains("Subject: x\n") && !stdout.contains("preambule"), "{stdout}");
+        assert!(stderr.contains("multipart"), "{stderr}");
+    }
+}
+
+#[test]
+fn multipart_without_any_part_is_shown() {
+    let (code, stdout, _) = analyze(b"Content-Type: multipart/mixed; boundary=B\n\npartie B absente\n");
+    assert_eq!(code, Some(0));
+    assert!(stdout.contains("\npartie B absente\n"), "{stdout}");
+}
+
+#[test]
+fn unreadable_headers_are_an_error() {
+    let (code, _, stderr) = analyze(b" espace en tete\nSubject: x\n\ntexte\n");
+    assert_eq!(code, Some(1), "{stderr}");
 }
 
 #[test]
