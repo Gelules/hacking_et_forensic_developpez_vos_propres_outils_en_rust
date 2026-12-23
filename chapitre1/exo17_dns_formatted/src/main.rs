@@ -172,10 +172,11 @@ mod tests {
     }
 
     /// Cherche `nom` sur une machine qui a deux serveurs : le premier refuse tout,
-    /// l'autre ne connaît que le serveur de noms de test et de exemple.test.
+    /// l'autre ne connaît que le serveur de noms de arpa, test et exemple.test.
     async fn exploration(nom: &str) -> (bool, String) {
         let habituel = faux_serveur(
             &[
+                ("arpa.", RecordType::NS, "ns1.exemple.test."),
                 ("test.", RecordType::NS, "ns1.exemple.test."),
                 ("exemple.test.", RecordType::NS, "ns1.exemple.test."),
                 ("ns1.exemple.test.", RecordType::A, "127.0.0.1"),
@@ -206,6 +207,7 @@ mod tests {
                 ("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
                 ("alias.exemple.test.", RecordType::MX, "5 mx.exemple.test."),
                 ("mx.exemple.test.", RecordType::CNAME, "mx.hors.test."),
+                ("10.2.0.192.in-addr.arpa.", RecordType::PTR, "exemple.test."),
             ],
             &[
                 ("panne.exemple.test.", RecordType::CNAME),
@@ -282,9 +284,14 @@ pas trouvé
         assert!(complet && texte.ends_with(" ., priorité 0\n"), "{texte}");
     }
 
-    #[test]
-    fn adresse_convertie_en_nom_inverse() {
-        let inverse = nom_dns("192.0.2.10").unwrap();
-        assert_eq!(inverse.to_string(), "10.2.0.192.in-addr.arpa.");
+    #[tokio::test]
+    async fn adresse_suivie_jusqu_a_sa_machine() {
+        let (complet, texte) = exploration("192.0.2.10").await;
+        for bloc in [
+            "10.2.0.192.in-addr.arpa. (tous les types)\n\n1  PTR   nom d'hôte:  exemple.test.\n---",
+            "Résultats pour exemple.test. (tous les types)\n\n1  SOA",
+        ] {
+            assert!(complet && texte.contains(bloc), "{texte}");
+        }
     }
 }
