@@ -6,19 +6,19 @@ use openssl::nid::Nid;
 use openssl::pkey::PKey;
 use openssl::x509::extension::SubjectAlternativeName;
 use openssl::x509::{X509Name, X509};
-use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::thread::{self, JoinHandle};
 use std::time::Duration;
-use std::{env, fs, process};
+use std::{fs, thread};
 
-/// Certificat autosigné pour 127.0.0.1, valable un jour, et sa clé.
-fn certificate() -> (Vec<u8>, Vec<u8>) {
+/// Certificat autosigné pour une adresse, valable un jour, et sa clé.
+fn certificate(address: &str) -> (Vec<u8>, Vec<u8>) {
     let curve = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
     let key = PKey::from_ec_key(EcKey::generate(&curve).unwrap()).unwrap();
     let mut name = X509Name::builder().unwrap();
-    name.append_entry_by_text("CN", "127.0.0.1").unwrap();
+    name.append_entry_by_text("CN", address).unwrap();
     let name = name.build();
     let mut cert = X509::builder().unwrap();
     cert.set_version(2).unwrap();
@@ -28,7 +28,7 @@ fn certificate() -> (Vec<u8>, Vec<u8>) {
     cert.set_not_before(&Asn1Time::days_from_now(0).unwrap()).unwrap();
     cert.set_not_after(&Asn1Time::days_from_now(1).unwrap()).unwrap();
     let address = SubjectAlternativeName::new()
-        .ip("127.0.0.1")
+        .ip(address)
         .build(&cert.x509v3_context(None, None))
         .unwrap();
     cert.append_extension(address).unwrap();
@@ -36,48 +36,34 @@ fn certificate() -> (Vec<u8>, Vec<u8>) {
     (cert.build().to_pem().unwrap(), key.private_key_to_pem_pkcs8().unwrap())
 }
 
-/// Faux serveur POP3 sur TLS : une réponse par commande reçue, puis il coupe.
-/// Rend les commandes reçues.
-fn server(identity: Identity, replies: &'static [&'static [u8]]) -> (String, JoinHandle<Vec<String>>) {
+/// Cherche « réunion » et « facture » sur un faux serveur POP3 sur TLS, à 127.0.0.1, qui envoie
+/// d'avance toutes ses réponses, puis coupe. L'outil est tué s'il n'a pas fini en 5 secondes.
+/// Rend sa sortie et les commandes reçues par le serveur.
+fn run(test: &str, cert_address: &str, trusted: bool, replies: &'static [u8]) -> (Output, String) {
+    let file = |extension| Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}.{extension}"));
+    let (cert, key) = certificate(cert_address);
+    fs::write(file("pem"), &cert).unwrap();
+    fs::write(file("txt"), b"r\xe9union\r\n\r\nFACTURE\r\n").unwrap();
+    let identity = Identity::from_pkcs8(&cert, &key).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     let received = thread::spawn(move || {
         let (client, _) = listener.accept().unwrap();
-        let mut received = Vec::new();
-        let Ok(client) = TlsAcceptor::new(identity).unwrap().accept(client) else {
-            return received;
-        };
-        let mut client = BufReader::new(client);
-        client.get_mut().write_all(b"+OK pret\r\n").unwrap();
-        for reply in replies {
-            let mut command = String::new();
-            if client.read_line(&mut command).unwrap_or(0) == 0 {
-                break;
-            }
-            received.push(command.trim_end().to_string());
-            client.get_mut().write_all(reply).unwrap();
+        let mut received = String::new();
+        if let Ok(mut client) = TlsAcceptor::new(identity).unwrap().accept(client) {
+            client.write_all(replies).ok();
+            client.get_ref().shutdown(Shutdown::Write).ok();
+            client.read_to_string(&mut received).ok();
         }
         received
     });
-    (addr, received)
-}
-
-/// Cherche « réunion » et « facture » ; l'outil est tué s'il n'a pas fini en 5 secondes.
-/// Rend sa sortie et les commandes reçues par le serveur.
-fn run(test: &str, trusted: bool, replies: &'static [&'static [u8]]) -> (Output, Vec<String>) {
-    let dir = env::temp_dir().join(format!("script13_{test}_{}", process::id()));
-    fs::create_dir(&dir).unwrap();
-    let (cert, key) = certificate();
-    fs::write(dir.join("cert.pem"), &cert).unwrap();
-    fs::write(dir.join("mots.txt"), b"r\xe9union\r\n\r\nFACTURE\r\n").unwrap();
-    let (addr, received) = server(Identity::from_pkcs8(&cert, &key).unwrap(), replies);
     let mut tool = Command::new(env!("CARGO_BIN_EXE_script13_pop3_search"));
     if trusted {
-        tool.env("SSL_CERT_FILE", dir.join("cert.pem"));
+        tool.env("SSL_CERT_FILE", file("pem"));
     }
     let mut tool = tool
         .args([&addr, "moi", "secret"])
-        .arg(dir.join("mots.txt"))
+        .arg(file("txt"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -89,28 +75,23 @@ fn run(test: &str, trusted: bool, replies: &'static [&'static [u8]]) -> (Output,
         thread::sleep(Duration::from_millis(10));
     }
     tool.kill().ok();
-    let out = tool.wait_with_output().unwrap();
-    fs::remove_dir_all(&dir).unwrap();
     // libère le serveur si l'outil ne s'y est pas connecté
     TcpStream::connect(&addr).ok();
-    (out, received.join().unwrap())
+    (tool.wait_with_output().unwrap(), received.join().unwrap())
 }
 
 #[test]
 fn searches_the_decoded_subject_only() {
+    // le serveur coupe sans répondre à QUIT
     let (out, received) = run(
         "subject",
+        "127.0.0.1",
         true,
-        &[
-            b"+OK\r\n",
-            b"+OK\r\n",
-            b"+OK\r\n1 10\r\n2 20\r\n3 30\r\n4 40\r\n.\r\n",
-            b"+OK\r\nSubject: Votre CV\r\n\r\nfacture\r\n . \r\nD\xe9j\xe0\r\n.\r\n",
-            b"+OK\r\nSubject: =?utf-8?q?R=C3=A9union_budget?=\r\n\r\nx\r\n.\r\n",
-            b"+OK\r\nSubject: Rappel concernant le\r\n dossier Facture en retard\r\n\r\nx\r\n.\r\n",
-            b"+OK\r\nFrom: a@b.fr\r\n\r\nSubject: facture\r\n.\r\n",
-            b"+OK\r\n",
-        ],
+        b"+OK pret\r\n+OK\r\n+OK\r\n+OK\r\n1 10\r\n2 20\r\n3 30\r\n4 40\r\n.\r\n\
+          +OK\r\nSubject: Votre CV\r\n\r\nfacture\r\n . \r\nD\xe9j\xe0\r\n.\r\n\
+          +OK\r\nSubject: =?utf-8?q?R=C3=A9union_budget?=\r\n\r\nx\r\n.\r\n\
+          +OK\r\nSubject: Rappel concernant le\r\n dossier Facture en retard\r\n\r\nx\r\n.\r\n\
+          +OK\r\nFrom: a@b.fr\r\n\r\nSubject: facture\r\n.\r\n",
     );
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
@@ -119,31 +100,29 @@ fn searches_the_decoded_subject_only() {
     );
     assert_eq!(
         received,
-        ["USER moi", "PASS secret", "LIST", "RETR 1", "RETR 2", "RETR 3", "RETR 4", "QUIT"]
+        "USER moi\r\nPASS secret\r\nLIST\r\nRETR 1\r\nRETR 2\r\nRETR 3\r\nRETR 4\r\nQUIT\r\n"
     );
 }
 
 #[test]
-fn unknown_certificate_is_refused_before_the_password() {
-    let (out, received) = run("unknown", false, &[b"+OK\r\n", b"+OK\r\n"]);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("certificate"), "{out:?}");
-    assert!(received.is_empty(), "{received:?}");
+fn unverified_certificate_is_refused_before_the_password() {
+    for (test, cert_address, trusted) in [("unknown", "127.0.0.1", false), ("other", "127.0.0.2", true)] {
+        let (out, received) = run(test, cert_address, trusted, b"+OK pret\r\n+OK\r\n+OK\r\n");
+        assert_eq!(out.status.code(), Some(1), "{test}: {out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("certificate"), "{test}: {out:?}");
+        assert!(received.is_empty(), "{test}: {received}");
+    }
 }
 
 #[test]
 fn unreadable_headers_are_reported_and_the_next_message_is_checked() {
     let (out, _) = run(
         "unreadable",
+        "127.0.0.1",
         true,
-        &[
-            b"+OK\r\n",
-            b"+OK\r\n",
-            b"+OK\r\n1 10\r\n2 20\r\n.\r\n",
-            b"+OK\r\n espace en tete\r\nSubject: x\r\n\r\n.\r\n",
-            b"+OK\r\nSubject: facture\r\n\r\n.\r\n",
-            b"+OK\r\n",
-        ],
+        b"+OK pret\r\n+OK\r\n+OK\r\n+OK\r\n1 10\r\n2 20\r\n.\r\n\
+          +OK\r\n espace en tete\r\nSubject: x\r\n\r\n.\r\n\
+          +OK\r\nSubject: facture\r\n\r\n.\r\n+OK\r\n",
     );
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("Message 1"), "{out:?}");
@@ -152,14 +131,14 @@ fn unreadable_headers_are_reported_and_the_next_message_is_checked() {
 
 #[test]
 fn refused_or_cut_replies_are_failures() {
-    let cases: [(&[&[u8]], &str); 3] = [
-        (&[b"+OK\r\n", b"-ERR mot de passe refuse\r\n"], "mot de passe refuse"),
+    let cases: [(&[u8], &str); 3] = [
+        (b"+OK pret\r\n+OK\r\n-ERR mot de passe refuse\r\n", "mot de passe refuse"),
         // coupure : le texte de l'erreur dépend de la version d'OpenSSL
-        (&[b"+OK\r\n", b"+OK\r\n", b"+OK\r\n1 10\r\n"], "Erreur"),
-        (&[b"+OK\r\n", b"+OK\r\n", b"+OK\r\n1 10\r\n.\r\n", b"-ERR absent\r\n"], "absent"),
+        (b"+OK pret\r\n+OK\r\n+OK\r\n+OK\r\n1 10\r\n", "Erreur"),
+        (b"+OK pret\r\n+OK\r\n+OK\r\n+OK\r\n1 10\r\n.\r\n-ERR absent\r\n", "absent"),
     ];
     for (replies, reason) in cases {
-        let (out, _) = run("failure", true, replies);
+        let (out, _) = run("failure", "127.0.0.1", true, replies);
         assert_eq!(out.status.code(), Some(1), "{reason}: {out:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains(reason), "{reason}: {out:?}");
     }
