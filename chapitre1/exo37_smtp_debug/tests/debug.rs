@@ -1,80 +1,50 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Command, Output};
-use std::thread::{self, JoinHandle};
+use std::process::Command;
+use std::thread;
 
-/// Faux serveur SMTP : sert un client, refuse « refuse@… » et rend les lignes reçues.
-fn server() -> (String, JoinHandle<Vec<String>>) {
+/// Lance l'outil contre un faux serveur SMTP qui envoie d'avance toutes ses réponses.
+/// Rend le code de sortie, la sortie d'erreur et ce que le serveur a reçu.
+fn send(replies: &'static str) -> (Option<i32>, String, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     let received = thread::spawn(move || {
         let (mut client, _) = listener.accept().unwrap();
-        let lines = BufReader::new(client.try_clone().unwrap()).lines();
-        let (mut received, mut in_message) = (Vec::new(), false);
-        client.write_all(b"220 test\r\n").unwrap();
-        for line in lines.map_while(Result::ok) {
-            let reply = match line.as_str() {
-                "." if in_message => {
-                    in_message = false;
-                    "250 ok\r\n"
-                }
-                _ if in_message => "",
-                "DATA" => {
-                    in_message = true;
-                    "354 go\r\n"
-                }
-                l if l.contains("<refuse@") => "550 inconnu\r\n",
-                _ => "250 ok\r\n",
-            };
-            received.push(line);
-            if client.write_all(reply.as_bytes()).is_err() {
-                break;
-            }
-        }
+        client.write_all(replies.as_bytes()).unwrap();
+        let mut received = String::new();
+        client.read_to_string(&mut received).ok();
         received
     });
-    (addr, received)
-}
-
-fn send(server: &str, to: &[&str]) -> Output {
     let out = Command::new(env!("CARGO_BIN_EXE_exo37_smtp_debug"))
-        .args([server, "a@b.fr"])
-        .args(to)
+        .args([&addr, "a@b.fr", "c@d.fr", "e@f.fr"])
         .output()
         .unwrap();
     // libère le serveur si l'outil ne s'y est pas connecté
-    TcpStream::connect(server).ok();
-    out
+    TcpStream::connect(addr).ok();
+    (out.status.code(), String::from_utf8(out.stderr).unwrap(), received.join().unwrap())
 }
 
 #[test]
 fn shows_the_whole_dialogue() {
-    let (addr, received) = server();
-    let out = send(&addr, &["c@d.fr", "e@f.fr"]);
-    assert!(out.status.success(), "{out:?}");
-    let received = received.join().unwrap();
+    let replies = "220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 fin\r\n";
+    let (code, dialogue, received) = send(replies);
+    assert_eq!(code, Some(0), "{dialogue}");
     for line in [
-        "MAIL FROM:<a@b.fr>",
-        "RCPT TO:<c@d.fr>",
-        "RCPT TO:<e@f.fr>",
-        "DATA",
-        "Content-Type: text/plain; charset=utf-8",
-        "QUIT",
+        "MAIL FROM:<a@b.fr>\r\nRCPT TO:<c@d.fr>\r\nRCPT TO:<e@f.fr>\r\nDATA\r\n",
+        "\r\nContent-Type: text/plain; charset=utf-8\r\n",
+        "\r\n.\r\nQUIT\r\n",
     ] {
-        assert!(received.iter().any(|l| l == line), "{line} absent de {received:#?}");
+        assert!(received.contains(line), "{line} absent de {received}");
     }
-    let dialogue = String::from_utf8(out.stderr).unwrap();
-    for line in received.iter().map(String::as_str).chain(["220 test", "250 ok", "354 go"]) {
+    for line in replies.lines().chain(received.lines()) {
         assert!(dialogue.contains(line), "{line} absent de {dialogue}");
     }
 }
 
 #[test]
 fn shows_the_refused_step() {
-    let (addr, _received) = server();
-    let out = send(&addr, &["refuse@d.fr"]);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    let dialogue = String::from_utf8(out.stderr).unwrap();
-    let step = dialogue.find("RCPT TO:<refuse@d.fr>").expect(&dialogue);
+    let (code, dialogue, _) = send("220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n550 inconnu\r\n221 fin\r\n");
+    assert_eq!(code, Some(1), "{dialogue}");
+    let step = dialogue.find("RCPT TO:<e@f.fr>").expect(&dialogue);
     assert!(dialogue[step..].contains("550 inconnu"), "{dialogue}");
 }

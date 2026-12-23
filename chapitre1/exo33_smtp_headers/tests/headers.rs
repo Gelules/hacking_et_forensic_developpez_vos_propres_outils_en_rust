@@ -1,72 +1,49 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output};
-use std::thread::{self, JoinHandle};
+use std::thread;
 
-/// Faux serveur SMTP : sert un client, refuse « refuse@… » et rend les lignes reçues.
-fn server() -> (String, JoinHandle<Vec<String>>) {
+/// Lance l'outil contre un faux serveur SMTP qui envoie d'avance toutes ses réponses.
+/// Rend la sortie de l'outil et ce que le serveur a reçu.
+fn send(replies: &'static str) -> (Output, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     let received = thread::spawn(move || {
         let (mut client, _) = listener.accept().unwrap();
-        let lines = BufReader::new(client.try_clone().unwrap()).lines();
-        let (mut received, mut in_message) = (Vec::new(), false);
-        client.write_all(b"220 test\r\n").unwrap();
-        for line in lines.map_while(Result::ok) {
-            let reply = match line.as_str() {
-                "." if in_message => {
-                    in_message = false;
-                    "250 ok\r\n"
-                }
-                _ if in_message => "",
-                "DATA" => {
-                    in_message = true;
-                    "354 go\r\n"
-                }
-                l if l.contains("<refuse@") => "550 inconnu\r\n",
-                _ => "250 ok\r\n",
-            };
-            received.push(line);
-            if client.write_all(reply.as_bytes()).is_err() {
-                break;
-            }
-        }
+        client.write_all(replies.as_bytes()).unwrap();
+        let mut received = String::new();
+        client.read_to_string(&mut received).ok();
         received
     });
-    (addr, received)
-}
-
-fn send(server: &str, to: &str) -> Output {
     let out = Command::new(env!("CARGO_BIN_EXE_exo33_smtp_headers"))
-        .args([server, "a@b.fr", to])
+        .args([&addr, "a@b.fr", "c@d.fr"])
         .args(["Mon sujet", "Thu, 27 Oct 2011 11:22:51 +0100", "Bonjour Bob"])
         .output()
         .unwrap();
     // libère le serveur si l'outil ne s'y est pas connecté
-    TcpStream::connect(server).ok();
-    out
+    TcpStream::connect(addr).ok();
+    (out, received.join().unwrap())
 }
 
 #[test]
 fn sends_the_headers_as_given() {
-    let (addr, received) = server();
-    let out = send(&addr, "c@d.fr");
+    let (out, received) =
+        send("220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 fin\r\n");
     assert!(out.status.success(), "{out:?}");
-    let received = received.join().unwrap();
     for line in [
-        "Subject: Mon sujet",
-        "Date: Thu, 27 Oct 2011 11:22:51 +0100",
-        "Bonjour Bob",
+        "\r\nSubject: Mon sujet\r\n",
+        "\r\nDate: Thu, 27 Oct 2011 11:22:51 +0100\r\n",
+        "\r\nMessage-ID: <",
+        "\r\nContent-Type: text/plain; charset=utf-8\r\n",
+        "\r\n\r\nBonjour Bob\r\n",
     ] {
-        assert!(received.iter().any(|l| l == line), "{line} absent de {received:#?}");
+        assert!(received.contains(line), "{line} absent de {received}");
     }
-    assert!(received.iter().any(|l| l.starts_with("Message-ID: <")), "{received:#?}");
 }
 
 #[test]
 fn refused_recipient_is_a_failure() {
-    let (addr, _received) = server();
-    let out = send(&addr, "refuse@d.fr");
+    let (out, _) = send("220 test\r\n250 ok\r\n250 ok\r\n550 inconnu\r\n221 fin\r\n");
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("550"), "{out:?}");
 }
