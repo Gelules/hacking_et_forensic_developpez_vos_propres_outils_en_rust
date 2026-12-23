@@ -1,0 +1,243 @@
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
+
+/// Contenu du serveur, un caractère par octet. Une clé finie par « / » est un dossier : sa valeur répond à LIST.
+type Tree = &'static [(&'static str, &'static str)];
+
+const SERVER: Tree = &[
+    ("/", "drwxr-xr-x 2 ftp ftp 0 Mar 20 2003 pub\r\n"),
+    (
+        "/pub/",
+        "total 12\r\n\
+         drwxr-xr-x 2 ftp ftp 0 Mar 20 2003 .\r\n\
+         drwxr-xr-x 2 ftp ftp 0 Mar 20 2003 ..\r\n\
+         drwxr-xr-x. 2 ftp ftp 0 Mar 20 2003 v1 beta\r\n\
+         lrwxrwxrwx 1 ftp ftp 7 Mar 20 2003 lien -> v1 beta\r\n\
+         -rw-r--r--+ 1 ftp ftp 5 Mar 20 10:18  deux  espaces\r\n\
+         -rw-r--r-- 1 ftp ftp 5 Mar 20 10:18 \u{e9}t\u{e9}.txt\r\n",
+    ),
+    ("/pub/ deux  espaces", "deux\n"),
+    ("/pub/\u{e9}t\u{e9}.txt", "chaud"),
+    // Une colonne de moins : pas de groupe.
+    ("/pub/v1 beta/", "-rw-r--r-- 1 ftp 7 Mar 20 2003 a.bin\r\n"),
+    ("/pub/v1 beta/a.bin", "\u{1f}\u{8b}\n\r\n\0\u{ff}"),
+    ("/pub/lien/", "-rw-r--r-- 1 ftp 7 Mar 20 2003 a.bin\r\n"),
+    ("/pub/lien/a.bin", "\u{1f}\u{8b}\n\r\n\0\u{ff}"),
+];
+
+fn bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u8).collect()
+}
+
+/// Serveur d'une seule session, en ASCII par défaut (RFC 959). RETR coupe à mi-chemin un fichier « coupe… ».
+fn serve(ip: &'static str, tree: Tree) -> String {
+    let listener = TcpListener::bind((ip, 0)).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let find = |path: &str| tree.iter().find(|(key, _)| *key == path).map(|(_, value)| *value);
+        let mut client = BufReader::new(listener.accept().unwrap().0);
+        let mut passive = TcpListener::bind((ip, 0)).unwrap();
+        let (mut cwd, mut binary) = ("/".to_string(), false);
+        let mut reply = "220 pret".to_string();
+        loop {
+            client.get_mut().write_all(&bytes(&format!("{reply}\r\n"))).unwrap();
+            let mut line = Vec::new();
+            if client.read_until(b'\n', &mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            let line: String = line.iter().map(|&b| char::from(b)).collect();
+            let line = line.trim_end_matches("\r\n");
+            let (command, argument) = line.split_once(' ').unwrap_or((line, ""));
+            let path = match argument {
+                "" | "." => cwd.clone(),
+                _ if argument.starts_with('/') => argument.to_string(),
+                _ => format!("{cwd}{argument}"),
+            };
+            let folder = format!("{}/", path.trim_end_matches('/'));
+            if command == "PASV" || command == "EPSV" {
+                passive = TcpListener::bind((ip, 0)).unwrap();
+            }
+            let port = passive.local_addr().unwrap().port();
+            reply = match command {
+                "USER" => "331 mot de passe".to_string(),
+                "PASS" => "230 connecte".to_string(),
+                "QUIT" => "221 au revoir".to_string(),
+                "TYPE" => {
+                    binary = argument == "I";
+                    "200 ok".to_string()
+                }
+                "PWD" if cwd == "/" => "257 \"/\"".to_string(),
+                "PWD" => format!("257 \"{}\"", cwd.trim_end_matches('/')),
+                "CWD" if find(&folder).is_some() => {
+                    cwd = folder;
+                    "250 ok".to_string()
+                }
+                "EPSV" => format!("229 mode passif (|||{port}|)"),
+                // Comme busybox et vsftpd : pas d'adresse IPv4 à donner à un client IPv6.
+                "PASV" if ip == "::1" => format!("227 mode passif (0,0,0,0,{},{})", port >> 8, port & 255),
+                "PASV" => format!("227 mode passif (127,0,0,1,{},{})", port >> 8, port & 255),
+                "LIST" => {
+                    client.get_mut().write_all(b"150 liste\r\n").unwrap();
+                    passive.accept().unwrap().0.write_all(&bytes(find(&cwd).unwrap())).unwrap();
+                    "226 fini".to_string()
+                }
+                "RETR" if find(&path).is_some() => {
+                    client.get_mut().write_all(b"150 envoi\r\n").unwrap();
+                    let mut content = bytes(find(&path).unwrap());
+                    if !binary {
+                        content = bytes(&find(&path).unwrap().replace('\n', "\r\n"));
+                    }
+                    let cut = path.contains("/coupe");
+                    if cut {
+                        content.truncate(content.len() / 2);
+                    }
+                    passive.accept().unwrap().0.write_all(&content).unwrap();
+                    if cut { "426 transfert interrompu" } else { "226 fini" }.to_string()
+                }
+                _ => "550 refuse".to_string(),
+            };
+        }
+    });
+    address
+}
+
+/// Dossier de travail vide, où l'outil crée ftp_download.
+fn workdir(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("exo24-{name}"));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("ftp_download")).unwrap();
+    dir
+}
+
+/// Lance l'outil dans `dir`, puis supprime `dir`. Rend aussi les fichiers trouvés, « chemin : contenu ».
+fn mirror(dir: &Path, args: &[&str]) -> (Output, Vec<String>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_exo24_ftp_recursive_download"))
+        .args(args)
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut finished = false;
+    for _ in 0..500 {
+        finished = child.try_wait().unwrap().is_some();
+        if finished {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    if !finished {
+        child.kill().unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    let (mut files, mut folders) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(dir).unwrap().as_os_str().as_encoded_bytes();
+                files.push(format!("{} : {}", name.escape_ascii(), fs::read(&path).unwrap().escape_ascii()));
+            }
+        }
+    }
+    files.sort();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(finished, "l'outil n'a pas rendu la main en 5 s");
+    (output, files)
+}
+
+#[test]
+fn copies_the_tree_byte_for_byte_without_following_links() {
+    for (ip, folder) in [("127.0.0.1", "/pub"), ("::1", "/pub/"), ("127.0.0.1", "pub")] {
+        let (output, files) = mirror(&workdir("arbre"), &[&serve(ip, SERVER), folder]);
+        assert!(output.status.success(), "{ip} {folder} : {}", String::from_utf8_lossy(&output.stderr));
+        let expected = [
+            r"ftp_download/ deux  espaces : deux\n",
+            r"ftp_download/\xe9t\xe9.txt : chaud",
+            r"ftp_download/v1 beta/a.bin : \x1f\x8b\n\r\n\x00\xff",
+        ];
+        assert_eq!(files, expected, "{ip} {folder}");
+    }
+}
+
+#[test]
+fn dot_copies_the_current_folder() {
+    let (output, files) = mirror(&workdir("point"), &[&serve("127.0.0.1", SERVER), "."]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(files.len(), 3, "{files:?}");
+}
+
+/// Lance l'outil sur /pub, attend un échec et rend son message et les fichiers présents.
+fn failure(dir: &Path, tree: Tree) -> (String, Vec<String>) {
+    let (output, files) = mirror(dir, &[&serve("127.0.0.1", tree), "/pub"]);
+    assert_eq!(output.status.code(), Some(1));
+    (String::from_utf8(output.stderr).unwrap(), files)
+}
+
+#[test]
+fn refused_file_is_an_error() {
+    const TREE: Tree = &[("/pub/", "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 interdit.txt\r\n")];
+    let (error, files) = failure(&workdir("refus"), TREE);
+    assert!(error.contains("/pub/interdit.txt") && error.contains("550 refuse"), "{error}");
+    assert!(files.is_empty(), "{files:?}");
+}
+
+#[test]
+fn interrupted_transfer_keeps_the_previous_copy() {
+    const TREE: Tree = &[
+        ("/pub/", "-rw-r--r-- 1 ftp ftp 10 Mar 20 2003 coupe.bin\r\n"),
+        ("/pub/coupe.bin", "0123456789"),
+    ];
+    let dir = workdir("coupure");
+    fs::write(dir.join("ftp_download/coupe.bin"), "copie d'hier").unwrap();
+    let (error, files) = failure(&dir, TREE);
+    assert!(error.contains("/pub/coupe.bin") && error.contains("426"), "{error}");
+    assert_eq!(files, [r"ftp_download/coupe.bin : copie d\'hier"]);
+}
+
+#[test]
+fn missing_folder_is_an_error() {
+    let (error, _) = failure(&workdir("absent"), &[("/", "")]);
+    assert!(error.contains("550 refuse"), "{error}");
+}
+
+#[test]
+fn listing_in_another_format_is_an_error() {
+    const TREE: Tree = &[("/pub/", "03-20-03  10:18AM       <DIR>          vieux\r\n")];
+    let (error, _) = failure(&workdir("dos"), TREE);
+    assert!(error.contains("<DIR>"), "{error}");
+}
+
+#[test]
+fn name_that_leaves_the_folder_is_refused() {
+    const TREE: Tree = &[
+        ("/pub/", "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 ../evasion\r\n"),
+        ("/pub/../evasion", "piege"),
+    ];
+    let (error, files) = failure(&workdir("evasion"), TREE);
+    assert!(error.contains("../evasion"), "{error}");
+    assert!(files.is_empty(), "{files:?}");
+}
+
+#[test]
+fn banner_cut_in_the_middle_is_an_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    thread::spawn(move || listener.accept().unwrap().0.write_all(b"220-Bienvenue\r\n"));
+    let (output, _) = mirror(&workdir("banniere"), &[&address, "/pub"]);
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn folder_is_mandatory() {
+    let (output, _) = mirror(&workdir("usage"), &["127.0.0.1:1"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.starts_with(b"Usage"), "{}", String::from_utf8_lossy(&output.stderr));
+}

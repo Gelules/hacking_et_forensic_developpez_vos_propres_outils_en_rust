@@ -1,32 +1,128 @@
-use std::fs;
-use std::io::Read;
-use suppaftp::FtpStream;
+use std::error::Error;
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io;
+use std::path::Path;
+use suppaftp::types::FileType;
+use suppaftp::{Encoding, FtpError, FtpStream, Mode};
 
-fn download_dir(ftp: &mut FtpStream, remote: &str, local: &str) {
-    fs::create_dir_all(local).unwrap();
-    let entries = ftp.nlst(Some(remote)).unwrap_or_default();
-    for entry in entries {
-        let name = entry.rsplit('/').next().unwrap_or(&entry);
-        if name.is_empty() || name == "." || name == ".." { continue; }
-        let remote_path = format!("{remote}/{name}");
-        let local_path = format!("{local}/{name}");
-        if ftp.cwd(&remote_path).is_ok() {
-            ftp.cwd(remote).unwrap();
-            download_dir(ftp, &remote_path, &local_path);
-        } else if let Ok(mut reader) = ftp.retr_as_buffer(&remote_path) {
-            let mut data = Vec::new();
-            reader.read_to_end(&mut data).unwrap();
-            fs::write(&local_path, &data).unwrap();
-            println!("Téléchargé: {remote_path}");
-        }
+const PART: &str = "ftp_download.part";
+
+/// Un caractère par octet : les noms reviennent au serveur tels qu'il les a donnés, UTF-8 ou non.
+#[derive(Debug)]
+struct Latin1;
+
+impl Encoding for Latin1 {
+    fn decode(&self, bytes: &[u8]) -> String {
+        bytes.iter().map(|&b| char::from(b)).collect()
+    }
+
+    fn encode(&self, text: &str) -> io::Result<Vec<u8>> {
+        text.chars().map(|c| u8::try_from(c).map_err(io::Error::other)).collect()
     }
 }
 
+/// Texte lisible d'un nom décodé par Latin1.
+fn shown(name: &str) -> String {
+    String::from_utf8_lossy(&Latin1.encode(name).unwrap_or(name.into())).into_owned()
+}
+
+/// Nom local formé des mêmes octets que le nom distant ; hors d'Unix, il doit être en UTF-8.
+fn local_name(name: &str) -> Result<OsString, Box<dyn Error>> {
+    let bytes = Latin1.encode(name)?;
+    #[cfg(unix)]
+    let local: OsString = std::os::unix::ffi::OsStringExt::from_vec(bytes);
+    #[cfg(not(unix))]
+    let local: OsString = String::from_utf8(bytes)?.into();
+    // Un nom comme « ../x » ferait écrire hors du dossier de copie.
+    if Path::new(&local).file_name() != Some(&local) {
+        return Err(format!("nom refusé: {}", shown(name)).into());
+    }
+    Ok(local)
+}
+
+/// Type (premier caractère) et nom (dernier des neuf champs au plus), comme DirEntry dans le livre.
+fn parse(line: &str) -> Option<(char, &str)> {
+    let mut name = line;
+    for fields in 1..9 {
+        match name.split_once(' ') {
+            // Un seul espace précède le nom : les suivants en font partie.
+            Some((_, rest)) => name = if fields < 8 { rest.trim_start_matches(' ') } else { rest },
+            None if fields < 6 => return None,
+            None => break,
+        }
+    }
+    Some((line.chars().next()?, name))
+}
+
+/// Écrit d'abord dans un fichier provisoire : un fichier tronqué ne porte jamais son vrai nom.
+fn download_file(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<u64, Box<dyn Error>> {
+    let mut part = File::create(PART)?;
+    let size = ftp
+        .retr(remote, |reader| io::copy(reader, &mut part).map_err(FtpError::ConnectionError))
+        .inspect_err(|_| drop(fs::remove_file(PART)))?;
+    fs::rename(PART, local)?;
+    Ok(size)
+}
+
+fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<(), Box<dyn Error>> {
+    println!("**** Répertoire en cours: {}", shown(remote));
+    // CWD signale un dossier absent ; LIST peut y répondre par une liste vide.
+    ftp.cwd(remote).map_err(|e| format!("{}: {e}", shown(remote)))?;
+    fs::create_dir_all(local)?;
+    let parent = remote.trim_end_matches('/');
+    for line in ftp.list(None)? {
+        match parse(&line) {
+            Some((_, "." | "..")) => {}
+            Some(('d', name)) => {
+                download_dir(ftp, &format!("{parent}/{name}"), &local.join(local_name(name)?))?
+            }
+            Some(('-', name)) => {
+                let path = format!("{parent}/{name}");
+                let size = download_file(ftp, &path, &local.join(local_name(name)?))
+                    .map_err(|e| format!("{}: {e}", shown(&path)))?;
+                println!("Téléchargé: {} ({size} octets)", shown(&path));
+            }
+            Some(('l' | 'b' | 'c' | 'p' | 's', _)) => {
+                eprintln!("Ignoré, ni fichier ni dossier: {}", shown(&line))
+            }
+            _ if line.starts_with("total ") => {}
+            _ => return Err(format!("ligne de liste non reconnue: {}", shown(&line)).into()),
+        }
+    }
+    Ok(())
+}
+
+fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
+    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+    let address = if server.matches(':').count() == 1 || server.contains("]:") {
+        server.to_string()
+    } else {
+        format!("{server}:21")
+    };
+    let mut ftp = FtpStream::connect(address)?;
+    if ftp.get_ref().peer_addr()?.is_ipv6() {
+        ftp.set_mode(Mode::ExtendedPassive);
+    }
+    ftp.set_encoding(Latin1);
+    ftp.login("anonymous", "anonymous@")?;
+    ftp.transfer_type(FileType::Binary)?;
+    // PWD rend un chemin absolu, même si l'argument est relatif.
+    ftp.cwd(Latin1.decode(dir.as_bytes()))?;
+    let dir = ftp.pwd()?;
+    download_dir(&mut ftp, &dir, Path::new("ftp_download"))?;
+    ftp.quit()?;
+    Ok(())
+}
+
 fn main() {
-    let server = std::env::args().nth(1).unwrap_or_else(|| "ftp.gnu.org".into());
-    let dir = std::env::args().nth(2).unwrap_or_else(|| "/".into());
-    let mut ftp = FtpStream::connect(format!("{server}:21")).unwrap();
-    ftp.login("anonymous", "").unwrap();
-    download_dir(&mut ftp, &dir, "ftp_download");
-    ftp.quit().unwrap();
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 3 {
+        eprintln!("Usage: {} <serveur[:port]> <dossier distant>", args[0]);
+        std::process::exit(1);
+    }
+    if let Err(e) = run(&args[1], &args[2]) {
+        eprintln!("Erreur: {e}");
+        std::process::exit(1);
+    }
 }
