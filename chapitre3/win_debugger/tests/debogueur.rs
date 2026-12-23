@@ -16,6 +16,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Console::*;
 use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::System::Memory::*;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 type Printf = unsafe extern "C" fn(*const c_char, ...) -> c_int;
@@ -86,8 +87,17 @@ fn cible() {
             println!("cible : fin");
         }
         // Ne touche aux points d'arrêt qu'une fois le débogueur parti ;
-        // les threads de « parcourue » atteignent des pages gardées pendant qu'il part
-        role @ ("piégée" | "parcourue") => {
+        // les threads de « parcourue » atteignent des pages gardées pendant qu'il part,
+        // « gardienne » garde elle-même la première page avant qu'il arrive
+        role @ ("piégée" | "parcourue" | "gardienne") => {
+            if role == "gardienne" {
+                let garde = PAGE_READWRITE | PAGE_GUARD;
+                let page = GARDEE.as_ptr().cast();
+                unsafe {
+                    AddVectoredExceptionHandler(1, Some(gere));
+                    VirtualProtect(page, 1, garde, &mut PAGE_PROTECTION_FLAGS(0)).unwrap();
+                }
+            }
             let printf = affiche_les_adresses();
             let nombre = if role == "parcourue" { 8 } else { 0 };
             let depart = &Barrier::new(nombre + 1);
@@ -155,7 +165,7 @@ unsafe extern "system" fn refuse(exception: *mut EXCEPTION_POINTERS) -> i32 {
 
 fn affiche_les_adresses() -> Printf {
     let printf: Printf = unsafe {
-        AddVectoredExceptionHandler(1, Some(refuse));
+        AddVectoredExceptionHandler(0, Some(refuse));
         let msvcrt = LoadLibraryA(s!("msvcrt.dll")).unwrap();
         std::mem::transmute(GetProcAddress(msvcrt, s!("printf")).unwrap())
     };
@@ -472,7 +482,7 @@ fn un_point_d_arret_impossible_est_une_erreur_sans_effet_sur_la_cible() {
 }
 
 /// Fait partir le débogueur une fois ses points d'arrêt posés ; la cible doit finir comme s'il n'était pas venu.
-fn detache(role: &str, depart: impl Fn(&Cible, &mut Child)) {
+fn detache(role: &str, depart: impl Fn(&Cible, &mut Child)) -> Cible {
     let mut cible = Cible::lance(role);
     let zone = format!("mem {:#x} {}", cible.gardee, size_of_val(&GARDEE));
     let points = format!("hw {:#x} 4 w {zone} bp msvcrt.dll!printf", cible.ecrite);
@@ -481,37 +491,48 @@ fn detache(role: &str, depart: impl Fn(&Cible, &mut Child)) {
     depart(&cible, &mut debogueur);
     let (sortie, erreurs, code) = termine(debogueur);
     assert_eq!(code, 0, "{sortie}{erreurs}");
-    cible.finit();
+    cible
+}
+
+fn entree(_: &Cible, debogueur: &mut Child) {
+    let entree = debogueur.stdin.as_mut().unwrap();
+    entree.write_all(b"\n").unwrap();
 }
 
 /// Des threads ont déjà atteint des pages gardées quand le débogueur retire ses points d'arrêt.
 #[test]
 fn entree_detache_la_cible_et_retire_les_points_d_arret() {
-    detache("parcourue", |_, debogueur| {
-        let entree = debogueur.stdin.as_mut().unwrap();
-        entree.write_all(b"\n").unwrap();
-    });
+    detache("parcourue", entree).finit();
+}
+
+#[test]
+fn laisse_a_la_cible_une_page_qu_elle_garde_deja() {
+    let mut cible = detache("gardienne", entree);
+    cible.affiche("cible : exception 80000001 gérée");
+    cible.finit();
 }
 
 #[test]
 fn ctrl_c_detache_la_cible_et_retire_les_points_d_arret() {
-    detache("piégée", |_, debogueur| {
+    let cible = detache("piégée", |_, debogueur| {
         let mut ctrl_c = relance("ctrl_c");
         let resultat = ctrl_c.env("DEBOGUEUR", debogueur.id().to_string()).output();
         let resultat = resultat.unwrap();
         assert!(resultat.status.success(), "{resultat:?}");
     });
+    cible.finit();
 }
 
 /// Comme quand on quitte `win_debugger ... | more`
 #[test]
 fn une_sortie_fermee_detache_la_cible_et_retire_les_points_d_arret() {
-    detache("piégée", |cible, debogueur| {
+    let cible = detache("piégée", |cible, debogueur| {
         drop(debogueur.stdout.take());
         // Le débogueur ne s'en aperçoit qu'à l'événement suivant
         let processus = HANDLE(cible.processus.as_raw_handle());
         unsafe { DebugBreakProcess(processus) }.unwrap();
     });
+    cible.finit();
 }
 
 #[test]

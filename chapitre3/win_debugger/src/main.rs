@@ -373,10 +373,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                 EXCEPTION_SINGLE_STEP if ours => return self.exception_handler_single_step(tid),
                 EXCEPTION_GUARD_PAGE if ours => {
                     let accessed = record.ExceptionInformation[1];
-                    if self.guarded_pages.remove(&(accessed & !(PAGE - 1))) {
-                        println!("  -> Page de garde : accès à 0x{accessed:016x}");
-                        return Ok(true);
-                    }
+                    println!("  -> Page de garde : accès à 0x{accessed:016x}");
+                    return Ok(self.guarded_pages.remove(&(accessed & !(PAGE - 1))));
                 }
                 EXCEPTION_ACCESS_VIOLATION => println!("  -> Access violation"),
                 _ => {}
@@ -533,22 +531,25 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
         unsafe fn bp_set_mem(&mut self, addr: usize, size: usize) -> Result<()> {
             for page in (addr & !(PAGE - 1)..addr.saturating_add(size)).step_by(PAGE) {
-                self.guard(page, true)?;
-                self.guarded_pages.insert(page);
+                // Une page que la cible garde déjà reste la sienne
+                if self.guard(page, true)? {
+                    self.guarded_pages.insert(page);
+                }
             }
             Ok(())
         }
 
-        /// Ajoute ou retire PAGE_GUARD à la protection d'une page.
-        unsafe fn guard(&self, page: usize, on: bool) -> Result<()> {
+        /// Ajoute ou retire PAGE_GUARD à la protection d'une page ; rend false si c'était déjà fait.
+        unsafe fn guard(&self, page: usize, on: bool) -> Result<bool> {
             let mut info = MEMORY_BASIC_INFORMATION::default();
             let length = mem::size_of_val(&info);
             VirtualQueryEx(self.process, Some(page as _), &mut info, length);
-            if info.Protect.contains(PAGE_GUARD) != on {
+            let change = info.Protect.contains(PAGE_GUARD) != on;
+            if change {
                 let protection = PAGE_PROTECTION_FLAGS(info.Protect.0 ^ PAGE_GUARD.0);
                 VirtualProtectEx(self.process, page as _, PAGE, protection, &mut info.Protect)?;
             }
-            Ok(())
+            Ok(change)
         }
 
         /// Retire les points d'arrêt encore posés.
