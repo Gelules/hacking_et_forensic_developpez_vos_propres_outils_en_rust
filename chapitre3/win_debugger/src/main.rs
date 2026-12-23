@@ -174,16 +174,19 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
     pub fn attach_and_debug(pid: u32, requested: Vec<(Address, Kind)>) -> Result<()> {
         unsafe {
             let process = OpenProcess(PROCESS_ALL_ACCESS, false, pid)
-                .and_then(|process| DebugActiveProcess(pid).map(|()| process))
+                .and_then(|process| {
+                    ATTACHED.store(process.0, Ordering::Relaxed);
+                    // Dès maintenant : avant DebugSetProcessKillOnExit, un débogueur interrompu tue la cible
+                    SetConsoleCtrlHandler(Some(detach), true)?;
+                    DebugActiveProcess(pid)?;
+                    DebugSetProcessKillOnExit(false)?;
+                    Ok(process)
+                })
                 .map_err(|e| format!("Failed to attach to PID {pid}: {e}"))?;
-            // Sinon, interrompre le débogueur tuerait aussi le processus attaché
-            DebugSetProcessKillOnExit(false)?;
             println!("Attached to PID {pid}");
             print_threads(pid)?;
 
             println!("Entrée ou Ctrl+C pour se détacher");
-            ATTACHED.store(process.0, Ordering::Relaxed);
-            SetConsoleCtrlHandler(Some(detach), true)?;
             std::thread::spawn(|| {
                 if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
                     let _ = detach(CTRL_C_EVENT);
