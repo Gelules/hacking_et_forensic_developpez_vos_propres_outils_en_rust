@@ -100,3 +100,14 @@ fn signale_une_sortie_fermee() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("BrokenPipe"));
     }
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn lit_un_fichier_d_autorite_au_nom_latin1() {
+    use std::os::unix::ffi::OsStrExt;
+    let cafile = Path::new(env!("CARGO_TARGET_TMPDIR")).join(std::ffi::OsStr::from_bytes(b"exo41_vid\xe9.pem"));
+    std::fs::write(&cafile, "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_exo41_ssl_cert_verify")).arg(cafile).arg("127.0.0.1").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Aucun certificat PEM"));
+}

@@ -5,15 +5,16 @@ use std::net::TcpStream;
 use x509_parser::objects::{oid2abbrev, oid_registry};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<_> = std::env::args_os().collect();
     let [_, cafile, host] = args.as_slice() else {
-        eprintln!("Usage: {} <fichier_autorité.pem> <hôte[:port]>", args[0]);
+        eprintln!("Usage: {} <fichier_autorité.pem> <hôte[:port]>", args[0].display());
         eprintln!("Contrairement à l'exemple du livre, les noms alternatifs du certificat priment sur son CN.");
         std::process::exit(1);
     };
+    let host = host.to_str().ok_or("L'hôte n'est pas en UTF-8")?;
     let authorities = Certificate::stack_from_pem(&std::fs::read(cafile)?)?;
     if authorities.is_empty() {
-        return Err(format!("Aucun certificat PEM dans {cafile}").into());
+        return Err(format!("Aucun certificat PEM dans {}", cafile.display()).into());
     }
     let mut connector = TlsConnector::builder();
     connector.disable_built_in_roots(true);
@@ -22,7 +23,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let (name, port) = match host.split_once(':').map(|(name, port)| (name, port.parse())) {
         Some((name, Ok(port))) => (name, port),
-        _ => (host.as_str(), 443),
+        _ => (host, 443),
     };
     let stream = TcpStream::connect((name, port))?;
     let mut tls = connector.build()?.connect(name, stream).map_err(|e| format!("Connexion TLS refusée: {e}"))?;
