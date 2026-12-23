@@ -10,10 +10,13 @@ fn main() {
     // sinon mysql quitte 127.0.0.1 pour la socket locale, celle d'un autre serveur si le port mène à un conteneur
     let opts = OptsBuilder::from_opts(opts).ip_or_hostname(Some(host)).prefer_socket(false);
     let mut conn = Conn::new(opts).expect("Connexion impossible");
-    // exec et non query : les nombres gardent leur type et s'affichent sans guillemets
-    let rows: Vec<Row> = conn.exec("SELECT * FROM USER", ()).unwrap();
-    for row in rows {
-        let values: Vec<String> = row.unwrap().iter().map(|value| value.as_sql(false)).collect();
+    // query et non exec, qui réécrit les dates, les heures et les DOUBLE
+    let rows: Vec<Row> = conn.query("SELECT * FROM USER").unwrap();
+    for row in &rows {
+        let values: Vec<String> = row.columns_ref().iter().enumerate().map(|(i, column)| {
+            let value = row[i].as_sql(false);
+            if column.column_type().is_numeric_type() { value.replace('\'', "") } else { value }
+        }).collect();
         println!("{}", values.join(" "));
     }
 }

@@ -36,13 +36,13 @@ fn table_absente_signalee() {
 fn valeurs_longues_entieres() {
     let sortie = exo43(
         "exo43_valeurs",
-        "CREATE TABLE USER(id int auto_increment PRIMARY KEY, pseudo text, ne_le date);
-         INSERT INTO USER(pseudo, ne_le) VALUES ('Administrateur', '2012-01-02'), ('Éléonore', NULL)",
+        "CREATE TABLE USER(id int, pseudo text, prix decimal(4,2), vu datetime);
+         INSERT INTO USER VALUES (1, 'Administrateur', 12.5, '2012-01-02'), (2, 'Éléonore', NULL, NULL)",
     );
     assert!(sortie.status.success(), "{sortie:?}");
     assert_eq!(
         String::from_utf8_lossy(&sortie.stdout),
-        "{id: 1, pseudo: 'Administrateur', ne_le: '2012-01-02'}\n{id: 2, pseudo: 'Éléonore', ne_le: NULL}\n"
+        "{id: 1, pseudo: 'Administrateur', prix: 12.50, vu: '2012-01-02 00:00:00'}\n{id: 2, pseudo: 'Éléonore', prix: NULL, vu: NULL}\n"
     );
 }
 

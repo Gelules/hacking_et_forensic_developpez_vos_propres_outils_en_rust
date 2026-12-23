@@ -46,11 +46,17 @@ fn null_et_octets_quelconques_affiches() {
 #[test]
 #[ignore = "exige un serveur, voir MYSQL_URL en tête de fichier"]
 fn toutes_les_colonnes_affichees() {
+    // une requête préparée réécrirait les trois dernières valeurs
     let sortie = exo42(
         "exo42_colonnes",
-        "CREATE TABLE USER(id int, pseudo text, mail text); INSERT INTO USER VALUES (1, 'FaSm', 'a@b.test')",
+        "CREATE TABLE USER(id int, pseudo text, prix decimal(4,2), masse double, heure time, vu datetime);
+         INSERT INTO USER VALUES (1, 'FaSm', 12.5, 1e30, '12:34:56', '2012-01-02')",
     );
-    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "1 'FaSm' 'a@b.test'\n", "{sortie:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&sortie.stdout),
+        "1 'FaSm' 12.50 1e30 '12:34:56' '2012-01-02 00:00:00'\n",
+        "{sortie:?}"
+    );
 }
 
 #[test]
