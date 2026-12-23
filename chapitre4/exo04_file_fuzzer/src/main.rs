@@ -198,14 +198,7 @@ L'option -n du livre, l'envoi d'un courriel, n'est pas portée.";
             let addr = record.ExceptionInformation[1];
             synopsis += &format!("Violation d'accès : {access} à l'adresse 0x{addr:016x}\n");
         }
-        match registers(tid) {
-            Ok(registers) => {
-                for (name, value) in registers {
-                    synopsis += &format!("{name}: 0x{value:016x}\n");
-                }
-            }
-            Err(e) => synopsis += &format!("Registres illisibles : {e}\n"),
-        }
+        synopsis += &registers(tid).unwrap_or_else(|e| format!("Registres illisibles : {e}\n"));
         synopsis
     }
 
@@ -213,7 +206,15 @@ L'option -n du livre, l'envoi d'un courriel, n'est pas portée.";
     #[repr(align(16))]
     struct Context(CONTEXT);
 
-    unsafe fn registers(tid: u32) -> Result<Vec<(&'static str, u64)>> {
+    macro_rules! dump {
+        ($context:ident: $($name:ident)*) => {
+            [$(format!("{}: 0x{:016x}\n", stringify!($name).to_uppercase(), $context.$name)),*]
+                .concat()
+        };
+    }
+
+    /// Une ligne par registre.
+    unsafe fn registers(tid: u32) -> Result<String> {
         let thread = Owned::new(OpenThread(THREAD_ALL_ACCESS, false, tid)?);
 
         // N'aboutit que pour une cible 32 bits
@@ -222,42 +223,13 @@ L'option -n du livre, l'envoi d'un courriel, n'est pas portée.";
             ..Default::default()
         };
         if Wow64GetThreadContext(*thread, &mut c).is_ok() {
-            let registers = [
-                ("EIP", c.Eip),
-                ("ESP", c.Esp),
-                ("EBP", c.Ebp),
-                ("EAX", c.Eax),
-                ("EBX", c.Ebx),
-                ("ECX", c.Ecx),
-                ("EDX", c.Edx),
-                ("ESI", c.Esi),
-                ("EDI", c.Edi),
-            ];
-            return Ok(registers.map(|(name, value)| (name, value.into())).into());
+            return Ok(dump!(c: Eip Esp Ebp Eax Ebx Ecx Edx Esi Edi));
         }
 
         let mut context = Context(CONTEXT::default());
         let c = &mut context.0;
         c.ContextFlags = CONTEXT_FULL_AMD64;
         GetThreadContext(*thread, c)?;
-        Ok(vec![
-            ("RIP", c.Rip),
-            ("RSP", c.Rsp),
-            ("RBP", c.Rbp),
-            ("RAX", c.Rax),
-            ("RBX", c.Rbx),
-            ("RCX", c.Rcx),
-            ("RDX", c.Rdx),
-            ("RSI", c.Rsi),
-            ("RDI", c.Rdi),
-            ("R8", c.R8),
-            ("R9", c.R9),
-            ("R10", c.R10),
-            ("R11", c.R11),
-            ("R12", c.R12),
-            ("R13", c.R13),
-            ("R14", c.R14),
-            ("R15", c.R15),
-        ])
+        Ok(dump!(c: Rip Rsp Rbp Rax Rbx Rcx Rdx Rsi Rdi R8 R9 R10 R11 R12 R13 R14 R15))
     }
 }
