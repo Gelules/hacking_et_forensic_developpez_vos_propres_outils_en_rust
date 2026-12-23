@@ -14,7 +14,7 @@ fn receive(stream: &mut impl Read, out: &mut impl Write) -> io::Result<()> {
 fn main() {
     let mut stream = TcpStream::connect("www.google.com:80").expect("Connexion impossible");
     stream.write_all(b"GET / HTTP/1.0\r\nHost: www.google.com\r\n\r\n").unwrap();
-    receive(&mut stream, &mut io::stdout()).expect("Réception interrompue");
+    receive(&mut stream, &mut io::stdout()).expect("Réponse incomplète");
 }
 
 #[cfg(test)]
