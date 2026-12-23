@@ -78,6 +78,18 @@ fn signale_une_reponse_interrompue_apres_avoir_affiche_le_debut() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("incomplète"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn n_accuse_pas_la_reception_quand_le_disque_est_plein() {
+    let (port, _) = serve();
+    let full = fs::File::create("/dev/full").unwrap();
+    let output = tool(port, "/").stdout(full).output().unwrap();
+
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(message, "Réponse incomplète: No space left on device (os error 28)\n");
+    assert_eq!(output.status.code(), Some(1));
+}
+
 #[test]
 fn signale_une_connexion_refusee() {
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();

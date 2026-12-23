@@ -10,7 +10,7 @@ fn fetch(host: &str, port: &str, file: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("Erreur d'envoi des données: {e}"))?;
     io::copy(&mut stream, &mut io::stdout())
         .and_then(|_| io::stdout().flush())
-        .map_err(|e| format!("Réception interrompue, réponse incomplète: {e}"))
+        .map_err(|e| format!("Réponse incomplète: {e}"))
 }
 
 fn main() {
