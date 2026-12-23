@@ -18,7 +18,7 @@ impl Drop for Tool {
 fn start() -> (Tool, BufReader<ChildStdout>, TcpStream) {
     let mut tool = Tool(
         Command::new(env!("CARGO_BIN_EXE_exo10_remote_shell"))
-            .arg("127.0.0.1:0")
+            .arg("localhost:0")
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
