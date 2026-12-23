@@ -64,3 +64,10 @@ fn reste_sur_le_serveur_de_l_url() {
     // sinon mysql demande d'abord @@socket, pour passer à la socket locale de ce chemin
     assert!(String::from_utf8_lossy(&recu).contains("SELECT * FROM USER"), "{}", recu.escape_ascii());
 }
+
+#[test]
+fn localhost_vise_ipv4() {
+    // port fermé : l'erreur nomme l'adresse essayée, quel que soit le fichier hosts de la machine
+    let sortie = Command::new(env!("CARGO_BIN_EXE_exo43_mysql_dict")).arg("mysql://root@localhost:1/python_db").output().unwrap();
+    assert!(String::from_utf8_lossy(&sortie.stderr).contains("127.0.0.1:1"), "{sortie:?}");
+}
