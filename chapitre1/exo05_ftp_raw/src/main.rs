@@ -11,9 +11,11 @@ fn show_response(reader: &mut impl BufRead, out: &mut impl Write) -> io::Result<
         }
         out.write_all(&line)?;
         if code.is_empty() {
-            code.extend(line.iter().take(3));
-        }
-        if line.starts_with(&code) && line.get(3) != Some(&b'-') {
+            if line.get(3) != Some(&b'-') {
+                return Ok(());
+            }
+            code.extend(&line[..3]);
+        } else if line.starts_with(&code) && line.get(3).is_none_or(u8::is_ascii_whitespace) {
             return Ok(());
         }
     }
@@ -43,11 +45,12 @@ mod tests {
 
     #[test]
     fn affiche_les_reponses_entieres_et_envoie_les_commandes_du_livre() {
+        // Deux écarts à la norme sont admis : un code collé au texte et un code final seul.
         let replies: [&[u8]; 4] = [
             b"220-Serveur de l'universit\xe9\r\n220 Pr\xeat\r\n",
-            b"331 Mot de passe ?\r\n",
-            b"230-\r\n   Bienvenue\r\n500 Mo disponibles\r\n230 Connect\xe9\r\n",
-            b"214-Commandes :\r\n USER PASS HELP QUIT\r\n214 Fin\r\n",
+            b"331Mot de passe ?\r\n",
+            b"230-\r\n   Bienvenue\r\n2300 fichiers\r\n500 Mo disponibles\r\n230 Connect\xe9\r\n",
+            b"214-Commandes :\r\n USER PASS HELP QUIT\r\n214\r\n",
         ];
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
