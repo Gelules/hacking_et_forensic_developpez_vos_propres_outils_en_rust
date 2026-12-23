@@ -7,9 +7,10 @@ use std::{env, fs};
 
 fn run(args: &[String], file: &Path) -> Result<(), Box<dyn Error>> {
     let keywords = fs::read(file).map_err(|e| format!("{} : {e}", file.display()))?;
-    // un fichier qui n'est pas en UTF-8 est lu en Latin-1 : aucun mot n'est perdu
+    // en Latin-1 s'il n'est pas en UTF-8, et sans la marque U+FEFF de certains éditeurs : aucun mot n'est perdu
     let keywords: Vec<String> = String::from_utf8(keywords)
         .unwrap_or_else(|e| e.into_bytes().into_iter().map(char::from).collect())
+        .trim_start_matches('\u{feff}')
         .lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect();
     let (host, stream) = connect(&args[1], 995)?;
     let stream = TlsConnector::new()?.connect(host, stream)?;
