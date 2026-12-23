@@ -6,14 +6,7 @@
 fn main() {
     #[cfg(not(target_os = "windows"))]
     {
-        eprintln!("This tool requires Windows (uses kernel32 / Win32 Debug API).");
-        eprintln!("On Windows, it provides:");
-        eprintln!("  - Process creation and attachment");
-        eprintln!("  - Thread enumeration and context reading (registers)");
-        eprintln!("  - Software breakpoints (INT3)");
-        eprintln!("  - Hardware breakpoints (debug registers DR0-DR3)");
-        eprintln!("  - Memory breakpoints (guard pages)");
-        eprintln!("  - Debug event handling loop");
+        eprintln!("Windows uniquement : ce débogueur utilise l'API de débogage Win32.");
         std::process::exit(1);
     }
 
@@ -68,11 +61,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
     const PAGE: usize = 4096;
     const INT3: u8 = 0xCC;
 
-    // Conditions de DR7
-    const HW_EXECUTE: u64 = 0;
-    const HW_WRITE: u64 = 1;
-    const HW_ACCESS: u64 = 3;
-
     pub enum Address<'a> {
         Function(&'a str, &'a str),
         Raw(usize),
@@ -95,10 +83,11 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             let (kind, rest) = match (*kind, rest) {
                 ("bp", rest) => (Kind::Software, rest),
                 ("hw", [length, condition, rest @ ..]) => {
+                    // Conditions de DR7
                     let condition = match (*length, *condition) {
-                        ("1", "x") => HW_EXECUTE,
-                        ("1" | "2" | "4", "w") => HW_WRITE,
-                        ("1" | "2" | "4", "rw") => HW_ACCESS,
+                        ("1", "x") => 0,
+                        ("1" | "2" | "4", "w") => 1,
+                        ("1" | "2" | "4", "rw") => 3,
                         _ => return None,
                     };
                     let length = length.parse().ok()?;
@@ -146,9 +135,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
             print_threads(pi.dwProcessId)?;
             Debugger::new(pi.dwProcessId, pi.hProcess, requested).debug_loop(true)?;
-
-            let _ = CloseHandle(pi.hProcess);
-            let _ = CloseHandle(pi.hThread);
         }
         Ok(())
     }
@@ -195,31 +181,34 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
     unsafe fn print_threads(pid: u32) -> Result<()> {
         for tid in enumerate_threads(pid)? {
             println!("  Thread ID: {tid} (owner PID: {pid})");
-            if let Err(e) = dump_thread_context(tid) {
-                eprintln!("    Registres illisibles : {e}");
+            match get_thread_context(tid, CONTEXT_FULL_AMD64) {
+                Ok((_, Context(context))) => {
+                    println!("    RIP: 0x{:016x}", context.Rip);
+                    println!("    RSP: 0x{:016x}", context.Rsp);
+                    println!("    RBP: 0x{:016x}", context.Rbp);
+                    println!("    RAX: 0x{:016x}", context.Rax);
+                    println!("    RBX: 0x{:016x}", context.Rbx);
+                    println!("    RCX: 0x{:016x}", context.Rcx);
+                    println!("    RDX: 0x{:016x}", context.Rdx);
+                }
+                Err(e) => eprintln!("    Registres illisibles : {e}"),
             }
         }
         Ok(())
     }
 
     unsafe fn enumerate_threads(pid: u32) -> Result<Vec<u32>> {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?;
+        let snapshot = Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?);
         let mut threads = Vec::new();
-
         let mut te: THREADENTRY32 = mem::zeroed();
         te.dwSize = mem::size_of::<THREADENTRY32>() as u32;
-
-        if Thread32First(snapshot, &mut te).is_ok() {
-            loop {
-                if te.th32OwnerProcessID == pid {
-                    threads.push(te.th32ThreadID);
-                }
-                if Thread32Next(snapshot, &mut te).is_err() {
-                    break;
-                }
+        let mut found = Thread32First(*snapshot, &mut te);
+        while found.is_ok() {
+            if te.th32OwnerProcessID == pid {
+                threads.push(te.th32ThreadID);
             }
+            found = Thread32Next(*snapshot, &mut te);
         }
-        let _ = CloseHandle(snapshot);
         Ok(threads)
     }
 
@@ -234,19 +223,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
         Ok((thread, context))
     }
 
-    unsafe fn dump_thread_context(tid: u32) -> Result<()> {
-        let (_, Context(context)) = get_thread_context(tid, CONTEXT_FULL_AMD64)?;
-        println!("    RIP: 0x{:016x}", context.Rip);
-        println!("    RSP: 0x{:016x}", context.Rsp);
-        println!("    RBP: 0x{:016x}", context.Rbp);
-        println!("    RAX: 0x{:016x}", context.Rax);
-        println!("    RBX: 0x{:016x}", context.Rbx);
-        println!("    RCX: 0x{:016x}", context.Rcx);
-        println!("    RDX: 0x{:016x}", context.Rdx);
-        Ok(())
-    }
-
     /// mon_debugger_final.py (p. 148 à 154)
+    #[derive(Default)]
     struct Debugger<'a> {
         pid: u32,
         process: HANDLE,
@@ -267,10 +245,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                 pid,
                 process,
                 requested,
-                entry: None,
-                breakpoints: HashMap::new(),
-                hardware_breakpoints: Vec::new(),
-                guarded_pages: HashSet::new(),
+                ..Default::default()
             }
         }
 
@@ -328,7 +303,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                     LOAD_DLL_DEBUG_EVENT => {
                         let _ = CloseHandle(event.u.LoadDll.hFile);
                     }
-                    UNLOAD_DLL_DEBUG_EVENT => {}
                     OUTPUT_DEBUG_STRING_EVENT => println!("Debug string output"),
                     _ => {}
                 }
