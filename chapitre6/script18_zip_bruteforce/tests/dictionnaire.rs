@@ -64,6 +64,20 @@ fn entree_fermee_a_ce_mot_sans_effet_sur_les_autres() {
 }
 
 #[test]
+fn fichier_illisible_nomme() {
+    // /dev/null, vide, sert de dictionnaire, puis d'archive invalide.
+    for (zip, mots, fautif) in [
+        ("/absent.zip", "/dev/null", "/absent.zip: "),
+        ("/dev/null", "/absent.txt", "/absent.txt: "),
+        ("/dev/null", "/dev/null", "/dev/null: "),
+    ] {
+        let sortie = Command::new(env!("CARGO_BIN_EXE_script18_zip_bruteforce")).args([zip, mots]).output().unwrap();
+        assert!(sortie.stderr.starts_with(fautif.as_bytes()), "{}", texte(&sortie.stderr));
+        assert_eq!(sortie.status.code(), Some(1));
+    }
+}
+
+#[test]
 fn echecs_signales() {
     // Implode (méthode 6), que la crate ne sait pas lire : même le bon mot n'y est pas vérifiable.
     let mut implode = INFOZIP.to_vec();

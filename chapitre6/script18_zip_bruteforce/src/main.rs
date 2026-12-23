@@ -9,8 +9,14 @@ fn main() {
         eprintln!("Usage: {} <fichier.zip> <dictionnaire>", args[0].display());
         std::process::exit(1);
     }
-    let passwords = std::fs::read(&args[2]).unwrap();
-    let mut archive = zip::ZipArchive::new(File::open(&args[1]).unwrap()).unwrap();
+    let passwords = std::fs::read(&args[2]).unwrap_or_else(|e| {
+        eprintln!("{}: {e}", args[2].display());
+        std::process::exit(1);
+    });
+    let mut archive = File::open(&args[1]).map_err(Into::into).and_then(zip::ZipArchive::new).unwrap_or_else(|e| {
+        eprintln!("{}: {e}", args[1].display());
+        std::process::exit(1);
+    });
     // En clair ou vide, une entrée s'ouvrirait avec n'importe quel mot.
     let cible = (0..archive.len()).find(|&i| archive.by_index_raw(i).is_ok_and(|e| e.encrypted() && e.size() > 0));
     let Some(cible) = cible else {
