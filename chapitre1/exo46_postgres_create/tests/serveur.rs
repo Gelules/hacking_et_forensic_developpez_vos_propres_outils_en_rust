@@ -22,12 +22,12 @@ fn cree_la_table_une_seule_fois() {
         "SELECT mon_num, ma_chaine, c.xmin = e.xmin FROM exo46.eni_edition e, pg_class c
          WHERE c.oid = 'exo46.eni_edition'::regclass",
         &[],
-    ).unwrap();
+    );
     let second = exo46();
     admin.batch_execute("DROP SCHEMA exo46 CASCADE").unwrap();
 
     assert!(premier.status.success(), "{premier:?}");
-    let lignes: Vec<(i32, Option<String>, bool)> = lignes.iter().map(|l| (l.get(0), l.get(1), l.get(2))).collect();
+    let lignes: Vec<(i32, Option<String>, bool)> = lignes.unwrap().iter().map(|l| (l.get(0), l.get(1), l.get(2))).collect();
     assert_eq!(lignes, [(0, None, true)], "création et insertion dans la même transaction");
     assert!(!second.status.success(), "{second:?}");
     assert!(second.stdout.is_empty() && String::from_utf8_lossy(&second.stderr).contains("42P07"), "{second:?}");
