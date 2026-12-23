@@ -56,12 +56,14 @@ fn lien_vers_un_dossier_non_suivi() {
 #[test]
 fn nom_contenant_txt() {
     let noms = ["note.txt", "note.txt.1", "note.txt.bak", "note.txt~"];
-    let (lignes, ..) = scanne("suffixes", DICTIONNAIRE, ".".as_ref(), |d| {
-        for nom in noms.iter().chain(&["note.doc"]) {
-            fs::write(d.join(nom), SECRET).unwrap();
-        }
-    });
+    let prepare = |d: &Path| for nom in noms.iter().chain(&["note.doc"]) {
+        fs::write(d.join(nom), SECRET).unwrap();
+    };
+    let (lignes, ..) = scanne("suffixes", DICTIONNAIRE, ".".as_ref(), prepare);
     assert_eq!(lignes, noms.map(|nom| format!("./{nom} peut contenir un cryptage ROT-13.")));
+    // Désigné en argument, un fichier est lu quel que soit son nom.
+    let (lignes, ..) = scanne("suffixes", DICTIONNAIRE, "note.doc".as_ref(), prepare);
+    assert_eq!(lignes, ["note.doc peut contenir un cryptage ROT-13."]);
 }
 
 #[test]
