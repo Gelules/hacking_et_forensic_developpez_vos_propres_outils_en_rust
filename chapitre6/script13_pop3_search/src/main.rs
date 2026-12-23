@@ -2,10 +2,11 @@ use exo38_pop3_retrieve::{connect, Pop3};
 use mailparse::MailHeaderMap;
 use native_tls::TlsConnector;
 use std::error::Error;
+use std::path::Path;
 use std::{env, fs};
 
-fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
-    let keywords = fs::read(&args[4]).map_err(|e| format!("{} : {e}", args[4]))?;
+fn run(args: &[String], file: &Path) -> Result<(), Box<dyn Error>> {
+    let keywords = fs::read(file).map_err(|e| format!("{} : {e}", file.display()))?;
     // un fichier qui n'est pas en UTF-8 est lu en Latin-1 : aucun mot n'est perdu
     let keywords: Vec<String> = String::from_utf8(keywords)
         .unwrap_or_else(|e| e.into_bytes().into_iter().map(char::from).collect())
@@ -41,14 +42,15 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 5 {
+    // un nom de fichier peut ne pas être en UTF-8, ce que env::args() refuse
+    let args: Vec<String> = env::args().take(4).collect();
+    let Some(file) = env::args_os().nth(4) else {
         eprintln!("Usage: {} <serveur[:port]> <user> <pass> <mots_recherche.txt>", args[0]);
         eprintln!("POP3 sur TLS, port 995 par défaut. Le certificat est vérifié, contrairement au livre :");
         eprintln!("s'il est autosigné, donner son fichier PEM dans la variable SSL_CERT_FILE.");
         std::process::exit(1);
-    }
-    if let Err(e) = run(&args) {
+    };
+    if let Err(e) = run(&args, Path::new(&file)) {
         eprintln!("Erreur: {e}");
         std::process::exit(1);
     }

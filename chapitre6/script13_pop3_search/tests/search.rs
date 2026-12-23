@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use native_tls::{Identity, TlsAcceptor};
 use openssl::asn1::Asn1Time;
 use openssl::ec::{EcGroup, EcKey};
@@ -6,8 +7,10 @@ use openssl::nid::Nid;
 use openssl::pkey::PKey;
 use openssl::x509::extension::SubjectAlternativeName;
 use openssl::x509::{X509Name, X509};
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
@@ -40,10 +43,12 @@ fn certificate(address: &str) -> (Vec<u8>, Vec<u8>) {
 /// d'avance toutes ses réponses, puis coupe. L'outil est tué s'il n'a pas fini en 5 secondes.
 /// Rend sa sortie et les commandes reçues par le serveur.
 fn run(test: &str, cert_address: &str, trusted: bool, replies: &'static [u8]) -> (Output, String) {
-    let file = |extension| Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}.{extension}"));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+    fs::create_dir_all(&dir).unwrap();
+    let words = dir.join(OsStr::from_bytes(b"cl\xe9s.txt"));
+    fs::write(&words, b"r\xe9union\r\n\r\nFACTURE\r\n").unwrap();
     let (cert, key) = certificate(cert_address);
-    fs::write(file("pem"), &cert).unwrap();
-    fs::write(file("txt"), b"r\xe9union\r\n\r\nFACTURE\r\n").unwrap();
+    fs::write(dir.join("cert.pem"), &cert).unwrap();
     let identity = Identity::from_pkcs8(&cert, &key).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
@@ -59,11 +64,11 @@ fn run(test: &str, cert_address: &str, trusted: bool, replies: &'static [u8]) ->
     });
     let mut tool = Command::new(env!("CARGO_BIN_EXE_script13_pop3_search"));
     if trusted {
-        tool.env("SSL_CERT_FILE", file("pem"));
+        tool.env("SSL_CERT_FILE", dir.join("cert.pem"));
     }
     let mut tool = tool
         .args([&addr, "moi", "secret"])
-        .arg(file("txt"))
+        .arg(words)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

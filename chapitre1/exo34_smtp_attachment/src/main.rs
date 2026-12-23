@@ -4,13 +4,14 @@ use std::path::Path;
 use std::{env, fs};
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 5 {
+    // un nom de fichier peut ne pas être en UTF-8, ce que env::args() refuse
+    let args: Vec<String> = env::args().take(4).collect();
+    let Some(file) = env::args_os().nth(4) else {
         eprintln!("Usage: {} <serveur_smtp[:port]> <from> <to> <fichier>", args[0]);
         eprintln!("Adresses complètes : root@localhost, pas root.");
         std::process::exit(1);
-    }
-    let path = Path::new(&args[4]);
+    };
+    let path = Path::new(&file);
     let filebody = fs::read(path).unwrap();
     let filename = path.file_name().unwrap().to_string_lossy().into_owned();
     // lettre encode la pièce jointe, ce que la RFC 2045 (6.4) interdit pour un type message/… (.eml, .mht)
