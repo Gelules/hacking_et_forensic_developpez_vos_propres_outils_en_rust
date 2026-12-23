@@ -24,10 +24,10 @@ fn main() -> Result<(), mailparse::MailParseError> {
     println!("{}", "-".repeat(78));
     println!("Corps du message:");
     let mail = mailparse::parse_mail(&input)?;
-    let body = mail.get_body_raw().and_then(|raw| match String::from_utf8(raw) {
-        // us-ascii est aussi le charset par défaut : mailparse y lirait l'UTF-8 comme du cp1252
-        Ok(text) if ctype.charset.eq_ignore_ascii_case("us-ascii") => Ok(text),
-        _ => mail.get_body(),
+    let body = mail.get_body_raw().and_then(|raw| {
+        let text = mail.get_body()?;
+        // un charset faux ou absent lit l'UTF-8 octet par octet : « é » devient « Ã© »
+        Ok(String::from_utf8(raw).ok().filter(|utf8| utf8.len() == text.chars().count()).unwrap_or(text))
     });
     match body {
         Ok(text) => println!("{text}"),

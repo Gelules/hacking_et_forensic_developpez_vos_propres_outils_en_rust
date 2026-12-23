@@ -28,9 +28,22 @@ fn latin1_subject_and_body_are_decoded() {
 }
 
 #[test]
-fn utf8_body_without_charset_is_kept() {
-    let (_, stdout, _) = analyze("Subject: x\n\nDéjà\n".as_bytes());
-    assert!(stdout.contains("Déjà\n"), "{stdout}");
+fn utf8_body_is_kept_when_its_charset_is_missing_or_wrong() {
+    for charset in ["", "; charset=ANSI_X3.4-1968", "; charset=iso-8859-1", "; charset=inconnu"] {
+        let (_, stdout, _) = analyze(format!("Content-Type: text/plain{charset}\n\nDéjà\n").as_bytes());
+        assert!(stdout.contains("\nDéjà\n"), "{charset}: {stdout}");
+    }
+}
+
+#[test]
+fn other_charsets_are_followed() {
+    // ces deux corps sont aussi de l'UTF-8 valide
+    let bodies = [("iso-2022-jp", &b"\x1b$B$3$s\x1b(B"[..], "こん"), ("gb2312", b"\xcd\xa8\xd6\xaa", "通知")];
+    for (charset, body, text) in bodies {
+        let headers = format!("Content-Type: text/plain; charset={charset}\n\n");
+        let (_, stdout, _) = analyze(&[headers.as_bytes(), body].concat());
+        assert!(stdout.contains(text), "{stdout}");
+    }
 }
 
 #[test]
