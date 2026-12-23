@@ -1,7 +1,7 @@
 use image::{ImageError, ImageFormat, ImageReader, ImageResult, RgbImage};
-use std::io::{BufReader, ErrorKind};
+use std::io::{BufReader, Cursor, ErrorKind};
 use std::path::Path;
-use std::{env, fs::File};
+use std::{env, fs, fs::File};
 use zune_jpeg::{errors::DecodeErrors, zune_core::options::DecoderOptions, JpegDecoder};
 
 fn main() {
@@ -30,7 +30,10 @@ fn main() {
         pixel[0] = (pixel[0] & 0xFE) | bit;
     }
     // Toujours en PNG, comme le livre : JPEG et GIF détruiraient le message.
-    img.save_with_format(&args[3], ImageFormat::Png).unwrap_or_else(|e| {
+    // save() perd l'erreur d'un disque plein : encoder en mémoire, puis écrire.
+    let mut png = Cursor::new(Vec::new());
+    let saved = img.write_to(&mut png, ImageFormat::Png).and_then(|()| Ok(fs::write(&args[3], png.into_inner())?));
+    saved.unwrap_or_else(|e| {
         eprintln!("{}: {e}", args[3].display());
         std::process::exit(1);
     });

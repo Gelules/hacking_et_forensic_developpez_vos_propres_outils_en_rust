@@ -4,7 +4,7 @@ use image::{ImageFormat, Rgb, RgbImage};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Cursor;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::{ffi::OsStrExt, fs::symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -83,9 +83,11 @@ fn signale_une_lecture_ou_une_ecriture_impossible() {
     cover(20, 20).save(dir.join("image.png")).unwrap();
     // Un dossier à la place du fichier de sortie : l'écriture échoue, même pour root.
     fs::create_dir(dir.join("dossier.png")).unwrap();
+    symlink("/dev/full", dir.join("disque_plein.png")).unwrap();
     for (image_in, image_out, culprit) in [
         ("absente.png", "sortie.png", "absente.png"),
         ("image.png", "dossier.png", "dossier.png"),
+        ("image.png", "disque_plein.png", "disque_plein.png"),
     ] {
         let out = hide(&dir, image_in.as_bytes(), b"ENI", image_out);
         assert!(String::from_utf8_lossy(&out.stderr).contains(culprit), "{out:?}");
