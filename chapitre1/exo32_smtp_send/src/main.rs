@@ -1,21 +1,40 @@
+use lettre::message::header::ContentType;
 use lettre::{Message, SmtpTransport, Transport};
 use std::env;
+use std::io::Read;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 4 {
-        eprintln!("Usage: {} <serveur_smtp> <from> <to>", args[0]);
+        eprintln!("Usage: {} <serveur_smtp[:port]> <from> <to[,to...]>", args[0]);
+        eprintln!("Le message est lu sur l'entrée standard. Adresses complètes : root@localhost, pas root.");
         std::process::exit(1);
     }
-    let email = Message::builder()
-        .from(args[2].parse().unwrap())
-        .to(args[3].parse().unwrap())
-        .subject("Test")
-        .body("Bonjour depuis Rust!".to_string())
-        .unwrap();
-    let mailer = SmtpTransport::builder_dangerous(&args[1]).build();
+    let mut email = Message::builder().from(args[2].parse().expect("adresse <from> invalide"));
+    for to in args[3].split(',') {
+        email = email.to(to.trim().parse().expect("adresse <to> invalide"));
+    }
+    println!("Entrez le message :");
+    let mut body = Vec::new();
+    std::io::stdin().read_to_end(&mut body).unwrap();
+    let email = match String::from_utf8(body) {
+        Ok(text) => email.header(ContentType::TEXT_PLAIN).body(text),
+        // charset inconnu (RFC 1428) : les octets partent tels quels, comme dans le livre
+        Err(e) => email
+            .header(ContentType::parse("text/plain; charset=unknown-8bit").unwrap())
+            .body(e.into_bytes()),
+    }
+    .unwrap();
+    let (host, port) = match args[1].split_once(':') {
+        Some((host, port)) if !port.contains(':') => (host, port.parse().expect("port invalide")),
+        _ => (args[1].as_str(), 25),
+    };
+    let mailer = SmtpTransport::builder_dangerous(host).port(port).build();
     match mailer.send(&email) {
         Ok(_) => println!("Email envoyé avec succès"),
-        Err(e) => eprintln!("Erreur d'envoi: {e}"),
+        Err(e) => {
+            eprintln!("Erreur d'envoi: {e}");
+            std::process::exit(1);
+        }
     }
 }
