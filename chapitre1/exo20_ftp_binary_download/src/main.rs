@@ -29,6 +29,9 @@ fn run(address: &str, local: &Path, out: &mut impl Write) -> Result<(), Box<dyn 
         }
     }
     stream.finish()?;
+    if data.len() < total {
+        return Err(format!("fichier incomplet: {} octets sur {total}", data.len()).into());
+    }
     fs::write(local, &data)?;
     writeln!(out, "Fichier téléchargé ({} octets)", data.len())?;
     ftp.quit()?;

@@ -93,12 +93,18 @@ fn shows_no_total_when_the_size_is_unknown() {
 }
 
 #[test]
-fn aborted_transfer_is_an_error_and_leaves_no_file() {
-    let (address, _server) = serve("127.0.0.1", "213 5000", "426 transfert interrompu");
-    let local = local_file("426");
-    let result = run(&address, &local, &mut Vec::new());
-    let written = fs::read(&local);
-    let _ = fs::remove_file(&local);
-    assert!(result.unwrap_err().to_string().contains("426"));
-    assert!(written.is_err());
+fn incomplete_transfer_is_an_error_and_leaves_no_file() {
+    let cases = [
+        ("213 5000", "426 transfert interrompu", "426 transfert interrompu"),
+        ("213 5001", "226 fini", "5000 octets sur 5001"),
+    ];
+    for (size, ending, message) in cases {
+        let (address, _server) = serve("127.0.0.1", size, ending);
+        let local = local_file("incomplet");
+        let result = run(&address, &local, &mut Vec::new());
+        let written = fs::read(&local);
+        let _ = fs::remove_file(&local);
+        assert!(result.unwrap_err().to_string().contains(message));
+        assert!(written.is_err());
+    }
 }
