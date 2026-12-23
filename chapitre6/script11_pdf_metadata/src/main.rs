@@ -1,5 +1,5 @@
 use lopdf::xref::XrefRecovery;
-use lopdf::Document;
+use lopdf::{Document, Object};
 use std::env;
 use std::error::Error;
 use std::path::Path;
@@ -33,7 +33,11 @@ fn check(path: &Path) -> Result<(), Box<dyn Error>> {
         return Err("PDF protégé par un mot de passe, non vérifié".into());
     }
     let pages = doc.get_pages().len();
-    let author = author(&doc).map_err(|e| format!("auteur illisible, PDF non vérifié: {e}"))?;
+    let info = doc.trailer.get_deref(b"Info", &doc).and_then(Object::as_dict);
+    let author = match info.and_then(|info| info.get_deref(b"Author", &doc)).and_then(lopdf::decode_text_string) {
+        Err(lopdf::Error::DictKey(_)) => String::new(), // pas d'auteur indiqué
+        author => author.map_err(|e| format!("auteur illisible, PDF non vérifié: {e}"))?,
+    };
     if pages > 5 && author.to_uppercase().contains("ENI") {
         println!("Matched:{}-{} pages", path.display(), pages);
     }
@@ -49,16 +53,4 @@ fn check(path: &Path) -> Result<(), Box<dyn Error>> {
 fn announced_pages(doc: &Document) -> lopdf::Result<i64> {
     let root = doc.catalog()?.get_deref(b"Pages", doc)?.as_dict()?;
     root.get_deref(b"Count", doc)?.as_i64()
-}
-
-/// Vide si le document n'indique pas d'auteur.
-fn author(doc: &Document) -> lopdf::Result<String> {
-    if !doc.trailer.has(b"Info") {
-        return Ok(String::new());
-    }
-    let info = doc.trailer.get_deref(b"Info", doc)?.as_dict()?;
-    if !info.has(b"Author") {
-        return Ok(String::new());
-    }
-    lopdf::decode_text_string(info.get_deref(b"Author", doc)?)
 }

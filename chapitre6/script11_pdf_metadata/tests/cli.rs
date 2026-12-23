@@ -85,6 +85,7 @@ fn trouve_l_auteur_sous_toutes_ses_formes() {
             ("cinq_pages.pdf", pdf(5, &[ENI])),
             ("autre_auteur.pdf", pdf(6, &[b"<</Author(Dupont)>>"])),
             ("sans_auteur.pdf", pdf(6, &[b"<<>>"])),
+            ("sans_info.pdf", String::from_utf8(pdf(6, &[ENI])).unwrap().replace("/Info 3 0 R", "").into()),
         ],
     );
     assert_eq!(
