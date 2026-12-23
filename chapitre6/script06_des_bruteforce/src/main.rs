@@ -5,11 +5,14 @@ use std::fs;
 use std::io::{self, Write};
 
 fn main() {
-    let key_file = fs::read("keys.txt").expect("Fichier keys.txt requis");
     let mut ciphertext_b64 = std::env::args_os().nth(1).unwrap_or_else(|| {
         eprintln!("Usage: script06_des_bruteforce <ciphertext_base64>");
         std::process::exit(1);
     }).into_encoded_bytes();
+    let key_file = fs::read("keys.txt").unwrap_or_else(|e| {
+        eprintln!("Fichier keys.txt requis: {e}");
+        std::process::exit(1);
+    });
     // decodestring ignore tout ce qui n'est pas de l'alphabet base64.
     ciphertext_b64.retain(|c| c.is_ascii_alphanumeric() || b"+/=".contains(c));
     let ciphertext = base64::engine::general_purpose::STANDARD.decode(&ciphertext_b64).unwrap_or_else(|e| {

@@ -42,6 +42,15 @@ fn tabulation_verticale_comptee_comme_un_blanc() {
 }
 
 #[test]
+fn argument_ou_keys_txt_absent() {
+    for (arguments, erreur) in [(&[][..], "Usage: "), (&[CHIFFRE_BONJOUR1], "Fichier keys.txt requis: ")] {
+        let sortie = Command::new(env!("CARGO_BIN_EXE_script06_des_bruteforce")).args(arguments).current_dir(env!("CARGO_TARGET_TMPDIR")).output().unwrap();
+        assert!(sortie.stderr.starts_with(erreur.as_bytes()), "{}", String::from_utf8_lossy(&sortie.stderr));
+        assert_eq!(sortie.status.code(), Some(1));
+    }
+}
+
+#[test]
 fn base64_sur_plusieurs_lignes() {
     let (debut, fin) = CHIFFRE_BONJOUR1.split_at(16);
     let sortie = essaie("lignes", b"azertyui\nbonjour1\n", &format!("{debut}\n {fin}\n"));
