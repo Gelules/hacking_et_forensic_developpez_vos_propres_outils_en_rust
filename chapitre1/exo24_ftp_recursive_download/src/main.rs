@@ -42,17 +42,23 @@ fn local_name(name: &str) -> Result<OsString, Box<dyn Error>> {
     Ok(local)
 }
 
-/// Type (premier caractère) et nom (dernier des neuf champs au plus), comme DirEntry dans le livre.
+/// Type (premier caractère) et nom d'une ligne de LIST.
 fn parse(line: &str) -> Option<(char, &str)> {
-    let mut name = line;
-    for fields in 1..9 {
-        match name.split_once(' ') {
-            // Un seul espace précède le nom : les suivants en font partie.
-            Some((_, rest)) => name = if fields < 8 { rest.trim_start_matches(' ') } else { rest },
-            None if fields < 6 => return None,
-            None => break,
-        }
+    // Un message d'erreur de ls n'a pas les neuf droits.
+    if !line.get(1..10)?.bytes().all(|b| b"-rwxsStTlL".contains(&b)) {
+        return None;
     }
+    let mut rest = line;
+    // Chaque colonne avec ce qui la suit : un seul espace précède le nom, les autres en font partie.
+    let columns = std::iter::from_fn(|| {
+        let (word, after) = rest.split_once(' ')?;
+        rest = after.trim_start_matches(' ');
+        Some((word, after))
+    });
+    // Le nom suit l'heure (sixième colonne au plus tôt) ou l'année (septième) : avant, « 2003 » est une taille.
+    let (_, (_, name)) = columns.enumerate().find(|(i, (word, _))| {
+        *i > 4 && word.contains(':') || *i > 5 && matches!(word.parse(), Ok(1600..=2199))
+    })?;
     Some((line.chars().next()?, name))
 }
 

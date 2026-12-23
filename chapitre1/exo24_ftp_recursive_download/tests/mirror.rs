@@ -174,6 +174,30 @@ fn dot_copies_the_current_folder() {
     assert_eq!(files.len(), 3, "{files:?}");
 }
 
+#[test]
+fn names_with_spaces_survive_every_listing() {
+    // Sans groupe, date ISO, groupe avec un espace, jour avant le mois : un nom coupé donnerait « c.txt ».
+    const TREE: Tree = &[
+        (
+            "/pub/",
+            "-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 c.txt\r\n\
+             -rw-r--r-- 1 ftp 2003 Mar 20 2003 1 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 2003-03-20 10:18 2 c.txt\r\n\
+             -rw-r--r-- 1 ftp domain users 2003 Mar 20 2003 3 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 20 mars  2003 4 c.txt\r\n",
+        ),
+        ("/pub/c.txt", "zero"),
+        ("/pub/1 c.txt", "un"),
+        ("/pub/2 c.txt", "deux"),
+        ("/pub/3 c.txt", "trois"),
+        ("/pub/4 c.txt", "quatre"),
+    ];
+    let (output, files) = mirror(&workdir("colonnes"), &[&serve("127.0.0.1", TREE), "/pub"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let expected = ["1 c.txt : un", "2 c.txt : deux", "3 c.txt : trois", "4 c.txt : quatre", "c.txt : zero"];
+    assert_eq!(files, expected.map(|file| format!("ftp_download/{file}")));
+}
+
 /// Lance l'outil sur /pub, attend un échec et rend son message et les fichiers présents.
 fn failure(dir: &Path, tree: Tree) -> (String, Vec<String>) {
     let (output, files) = mirror(dir, &[&serve("127.0.0.1", tree), "/pub"]);
