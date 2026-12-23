@@ -29,19 +29,18 @@ fn faux_serveur(bon: &'static str) -> (u16, JoinHandle<usize>) {
         for essai in 1.. {
             let mut flux = ecoute.accept().unwrap().0;
             let accueil: [&[u8]; 6] = [
-                b"\x0a5.7.0\0\x01\0\0\0", &SEL[..8], b"\0\x09\x82\x21\x02\0\x08\0\x15", &[0; 10], &SEL[8..],
+                b"\x0a5.7.0\0\x01\0\0\0", &SEL[..8], b"\0\x09\x82\x21\x02\0\x48\0\x15", &[0; 10], &SEL[8..],
                 b"\0mysql_native_password\0",
             ];
             envoie(&mut flux, 0, &accueil.concat());
+            let reponse = recois(&mut flux);
             // 32 octets fixes, « root\0 » et une longueur précèdent l'empreinte
-            if recois(&mut flux)[38..].starts_with(&scramble_native(SEL, bon.as_bytes()).unwrap()) {
+            if let Some(suite) = reponse[38..].strip_prefix(&scramble_native(SEL, bon.as_bytes()).unwrap()) {
                 envoie(&mut flux, 2, b"\0\0\0\x02\0\0\0");
-                recois(&mut flux); // SELECT @@max_allowed_packet
-                envoie(&mut flux, 1, b"\x01");
-                envoie(&mut flux, 2, b"\x03def\0\0\0\0\0\x0c\x3f\0\0\0\0\0\x08\0\0\0\0\0");
-                envoie(&mut flux, 3, b"\xfe\0\0\x02\0");
-                envoie(&mut flux, 4, b"\x0816777216");
-                envoie(&mut flux, 5, b"\xfe\0\0\x02\0");
+                // ce qu'un vrai serveur refuse, même avec le bon mot de passe
+                assert!(suite.starts_with(b"mysql_native_password"), "base demandée : 1044 si le compte n'y a pas droit");
+                assert!(reponse[2] & 0x40 != 0, "CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS absent : 1862 si le mot de passe a expiré");
+                assert_eq!(recois(&mut flux), b"\x01", "requête avant de quitter : 1820 si le mot de passe a expiré");
                 return essai;
             }
             // 1045 ou 1698, selon le mode d'authentification du compte root
