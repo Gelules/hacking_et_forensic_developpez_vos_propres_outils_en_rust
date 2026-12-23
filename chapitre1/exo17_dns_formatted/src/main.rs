@@ -198,6 +198,7 @@ mod tests {
                 ("exemple.test.", RecordType::AAAA, "2001:db8::10"),
                 ("exemple.test.", RecordType::MX, "10 mail.exemple.test."),
                 ("exemple.test.", RecordType::MX, "20 ns1.exemple.test."),
+                ("exemple.test.", RecordType::SRV, "0 100 389 dc.test."),
                 ("exemple.test.", RecordType::TXT, "l'essai"),
                 ("ns1.exemple.test.", RecordType::A, "127.0.0.1"),
                 ("muette.exemple.test.", RecordType::MX, "0 ."),
@@ -242,7 +243,8 @@ Résultats pour exemple.test. (tous les types)
 4  AAAA  adresse IP:  2001:db8::10
 5  MX    Serveur Mail: mail.exemple.test., priorité 10
 6  MX    Serveur Mail: ns1.exemple.test., priorité 20
-7  TXT   Data:        "l'essai"
+7  SRV   Data:        0 100 389 dc.test.
+8  TXT   Data:        "l'essai"
 
 Résultats pour ns1.exemple.test. (type A)
 

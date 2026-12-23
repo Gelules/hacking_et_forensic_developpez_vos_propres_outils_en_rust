@@ -2,14 +2,16 @@
 
 use hickory_resolver::config::{LookupIpStrategy, NameServerConfig, ResolveHosts, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use hickory_resolver::proto::rr::RecordType::{self, A, AAAA, CNAME, MX, NS, PTR, SOA, TXT};
+use hickory_resolver::proto::rr::RecordType::{
+    self, A, AAAA, CAA, CNAME, MX, NS, PTR, SOA, SRV, TXT,
+};
 use hickory_resolver::proto::rr::{Name, RData, Record};
 use hickory_resolver::TokioResolver;
 use std::error::Error;
 use std::net::IpAddr;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-pub const TYPES: [RecordType; 8] = [CNAME, SOA, NS, A, AAAA, MX, PTR, TXT];
+pub const TYPES: [RecordType; 10] = [CNAME, SOA, NS, A, AAAA, MX, PTR, SRV, TXT, CAA];
 
 /// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
 /// hickory, elle serait abandonnée au premier refus.

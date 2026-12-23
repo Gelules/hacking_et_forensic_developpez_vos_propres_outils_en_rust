@@ -127,6 +127,8 @@ mod tests {
             ("www.exemple.test.", RecordType::CNAME, "autre.test."),
             ("panne.exemple.test.", RecordType::A, "192.0.2.78"),
             ("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
+            ("srv.exemple.test.", RecordType::SRV, "0 100 389 dc.test."),
+            ("caa.exemple.test.", RecordType::CAA, r#"0 issue "ca.test""#),
         ]);
 
         // Nom, enregistrement attendu, nombre de types en échec.
@@ -136,6 +138,8 @@ mod tests {
             ("www.exemple.test.", "CNAME autre.test.", 0),
             ("panne.exemple.test.", "A     192.0.2.78", 1),
             ("perdu.exemple.test.", "CNAME mort.test.", 0),
+            ("srv.exemple.test.", "SRV   0 100 389 dc.test.", 0),
+            ("caa.exemple.test.", r#"CAA   0 issue "ca.test""#, 0),
         ];
         for (nom, attendu, pannes) in attendus {
             let resultat = chercher(nom, &serveurs, autorite).await;

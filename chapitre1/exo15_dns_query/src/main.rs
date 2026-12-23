@@ -1,6 +1,8 @@
 use hickory_resolver::config::{NameServerConfig, ResolveHosts, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use hickory_resolver::proto::rr::RecordType::{self, A, AAAA, CNAME, MX, NS, PTR, SOA, TXT};
+use hickory_resolver::proto::rr::RecordType::{
+    self, A, AAAA, CAA, CNAME, MX, NS, PTR, SOA, SRV, TXT,
+};
 use hickory_resolver::proto::rr::{Name, RData, Record};
 use hickory_resolver::system_conf::read_system_conf;
 use hickory_resolver::TokioResolver;
@@ -8,7 +10,7 @@ use std::env;
 use std::error::Error;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-const TYPES: [RecordType; 8] = [CNAME, SOA, NS, A, AAAA, MX, PTR, TXT];
+const TYPES: [RecordType; 10] = [CNAME, SOA, NS, A, AAAA, MX, PTR, SRV, TXT, CAA];
 
 /// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
 /// hickory, elle serait abandonnée au premier refus.
@@ -155,7 +157,9 @@ mod tests {
             enregistrement("exemple.test.", RecordType::A, "192.0.2.10"),
             enregistrement("exemple.test.", RecordType::AAAA, "2001:db8::10"),
             enregistrement("exemple.test.", RecordType::MX, "10 mail.exemple.test."),
+            enregistrement("exemple.test.", RecordType::SRV, "0 100 389 dc.test."),
             Record::from_rdata("exemple.test.".parse().unwrap(), 60, RData::TXT(txt)),
+            enregistrement("exemple.test.", RecordType::CAA, r#"0 issue "ca.test""#),
             enregistrement("www.exemple.test.", RecordType::CNAME, "exemple.test."),
             enregistrement("panne.exemple.test.", RecordType::A, "192.0.2.12"),
             enregistrement("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
@@ -182,7 +186,9 @@ mod tests {
                 "A     192.0.2.10",
                 "AAAA  2001:db8::10",
                 "MX    10 mail.exemple.test.",
+                "SRV   0 100 389 dc.test.",
                 r#"TXT   "l'\xe9t\xe9" "suite""#,
+                r#"CAA   0 issue "ca.test""#,
             ]
         );
         assert!(echecs.is_empty());
