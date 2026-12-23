@@ -1,31 +1,45 @@
-#![allow(clippy::chunks_exact_to_as_chunks)]
 use base64::Engine;
 use des::Des;
-use cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
+use cipher::{BlockDecrypt, KeyInit};
 use std::fs;
+use std::io::{self, Write};
 
 fn main() {
-    let key_file = fs::read_to_string("keys.txt").expect("Fichier keys.txt requis");
-    let ciphertext_b64 = std::env::args().nth(1).unwrap_or_else(|| {
+    let key_file = fs::read("keys.txt").expect("Fichier keys.txt requis");
+    let mut ciphertext_b64 = std::env::args_os().nth(1).unwrap_or_else(|| {
         eprintln!("Usage: script06_des_bruteforce <ciphertext_base64>");
         std::process::exit(1);
+    }).into_encoded_bytes();
+    // decodestring ignore tout ce qui n'est pas de l'alphabet base64.
+    ciphertext_b64.retain(|c| c.is_ascii_alphanumeric() || b"+/=".contains(c));
+    let ciphertext = base64::engine::general_purpose::STANDARD.decode(&ciphertext_b64).unwrap_or_else(|e| {
+        eprintln!("Chiffré en base64 invalide: {e}");
+        std::process::exit(1);
     });
-    let ciphertext = base64::engine::general_purpose::STANDARD.decode(&ciphertext_b64).unwrap();
+    if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(8) {
+        eprintln!("Chiffré de {} octets : il en faut un multiple de 8", ciphertext.len());
+        std::process::exit(1);
+    }
     let thresh = 0.9;
-    for key_line in key_file.lines() {
-        let key = key_line.trim();
-        if key.len() < 8 { continue; }
-        let key_bytes: [u8; 8] = key.as_bytes()[..8].try_into().unwrap();
-        let cipher = Des::new(&GenericArray::from(key_bytes));
+    let mut incomplet = false;
+    for key_line in key_file.split(|&c| c == b'\n') {
+        let key_line = key_line.strip_suffix(b"\r").unwrap_or(key_line);
+        if key_line.is_empty() { continue; }
+        let Some(key) = key_line.first_chunk::<8>() else {
+            eprintln!("Clé de moins de 8 octets ignorée: {}", key_line.escape_ascii()); incomplet = true;
+            continue;
+        };
+        let cipher = Des::new(key.into());
         let mut decrypted = ciphertext.clone();
-        for chunk in decrypted.chunks_exact_mut(8) {
-            let mut block = GenericArray::clone_from_slice(chunk);
-            cipher.decrypt_block(&mut block);
-            chunk.copy_from_slice(&block);
+        for block in decrypted.as_chunks_mut::<8>().0 {
+            cipher.decrypt_block(block.into());
         }
-        let found: f64 = decrypted.iter().filter(|b| b.is_ascii_alphanumeric() || b.is_ascii_whitespace()).count() as f64;
+        // isspace compte aussi la tabulation verticale, contrairement à is_ascii_whitespace.
+        let found: f64 = decrypted.iter().filter(|b| b.is_ascii_alphanumeric() || matches!(b, b' ' | b'\t'..=b'\r')).count() as f64;
         if found / decrypted.len() as f64 > thresh {
-            println!("DES({})={}", &key[..8], String::from_utf8_lossy(&decrypted));
+            let label = format!("DES({})=", key.escape_ascii());
+            io::stdout().write_all(&[label.as_bytes(), &decrypted, b"\n"].concat()).unwrap();
         }
     }
+    if incomplet { std::process::exit(1); }
 }
