@@ -1,5 +1,6 @@
 use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
 use std::error::Error;
+use std::ffi::OsStr;
 
 /// Jeu de caractères nommé dans un en-tête Content-Type ou une balise meta.
 fn charset(text: &[u8]) -> Option<&'static Encoding> {
@@ -9,12 +10,12 @@ fn charset(text: &[u8]) -> Option<&'static Encoding> {
 }
 
 /// Lit un fichier local, ou une page si `source` est une URL.
-pub fn read_page(source: &str) -> Result<String, Box<dyn Error>> {
+pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     let mut encoding = None;
-    let data = if source.contains("://") {
+    let data = if let Some(url) = source.to_str().filter(|source| source.contains("://")) {
         // Par défaut, reqwest::blocking abandonne après 30 s
         let client = reqwest::blocking::Client::builder().timeout(None).build()?;
-        let resp = client.get(source).send()?.error_for_status()?;
+        let resp = client.get(url).send()?.error_for_status()?;
         encoding = resp.headers().get("content-type").and_then(|value| charset(value.as_bytes()));
         resp.bytes()?.into()
     } else {

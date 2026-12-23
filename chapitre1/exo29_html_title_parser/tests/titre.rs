@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -5,14 +6,14 @@ use std::process::{Command, Output};
 
 const LATIN1: &[u8] = b"<html><head><meta charset=\"iso-8859-1\"><title>L\x92\xe9t\xe9</title></head></html>";
 
-fn run(source: &str) -> Output {
+fn run(source: impl AsRef<OsStr>) -> Output {
     Command::new(env!("CARGO_BIN_EXE_exo29_html_title_parser")).arg(source).env_clear().output().unwrap()
 }
 
-fn title_of_file(name: &str, page: &[u8]) -> String {
+fn title_of_file(name: impl AsRef<Path>, page: &[u8]) -> String {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::write(&path, page).unwrap();
-    let out = run(path.to_str().unwrap());
+    let out = run(&path);
     std::fs::remove_file(&path).unwrap();
     String::from_utf8(out.stdout).unwrap()
 }
@@ -31,13 +32,21 @@ fn serve(head: &'static str, page: &'static [u8]) -> String {
 }
 
 fn title_of_url(content_type: &'static str, page: &'static [u8]) -> String {
-    String::from_utf8(run(&serve(content_type, page)).stdout).unwrap()
+    String::from_utf8(run(serve(content_type, page)).stdout).unwrap()
 }
 
 #[test]
 fn lit_le_fichier_du_livre() {
     let page = "<HTML>\n<HEAD>\n<TITLE> Titre du Document </TITLE>\n</HEAD>\n<BODY>\nVoici le corps du texte\n</BODY>\n</HTML>\n";
     assert_eq!(title_of_file("exo29_livre.html", page.as_bytes()), "Titre:  Titre du Document \n");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn lit_un_fichier_au_nom_latin1() {
+    use std::os::unix::ffi::OsStrExt;
+    let name = OsStr::from_bytes(b"exo29_\xe9t\xe9.html");
+    assert_eq!(title_of_file(name, b"<title>titre</title>"), "Titre: titre\n");
 }
 
 #[test]
@@ -68,7 +77,7 @@ fn suit_le_jeu_de_caracteres_annonce() {
 #[test]
 fn signale_un_fichier_absent_et_une_erreur_http() {
     for source in ["absent.html".to_string(), serve("404 Not Found", b"<title>Introuvable</title>")] {
-        let out = run(&source);
+        let out = run(source);
         assert!(!out.status.success());
         assert!(out.stdout.is_empty());
         assert!(!out.stderr.is_empty());
