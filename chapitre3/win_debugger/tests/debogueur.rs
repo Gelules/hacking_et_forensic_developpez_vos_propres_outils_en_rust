@@ -5,7 +5,7 @@
 use std::env::current_exe;
 use std::ffi::{c_char, c_int};
 use std::io::{BufRead, BufReader, Lines, Read, Write};
-use std::os::windows::process::CommandExt;
+use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread::{sleep, spawn, JoinHandle};
@@ -184,7 +184,8 @@ fn lit(mut flux: impl Read + Send + 'static) -> JoinHandle<String> {
 
 /// Attend la fin du programme ; rend sa sortie, ses erreurs et son code.
 fn termine(mut programme: Child) -> (String, String, i32) {
-    let sortie = lit(programme.stdout.take().unwrap());
+    // Un test peut avoir fermé la sortie
+    let sortie = programme.stdout.take().map(lit);
     let erreurs = lit(programme.stderr.take().unwrap());
     let debut = Instant::now();
     let code = loop {
@@ -197,7 +198,8 @@ fn termine(mut programme: Child) -> (String, String, i32) {
         }
         sleep(Duration::from_millis(20));
     };
-    (sortie.join().unwrap(), erreurs.join().unwrap(), code)
+    let sortie = sortie.map_or(String::new(), |sortie| sortie.join().unwrap());
+    (sortie, erreurs.join().unwrap(), code)
 }
 
 /// Lance le débogueur sur `sujet`, les mots de `points` étant séparés par des espaces.
@@ -455,12 +457,12 @@ fn un_point_d_arret_impossible_est_une_erreur_sans_effet_sur_la_cible() {
 }
 
 /// Fait partir le débogueur une fois ses points d'arrêt posés ; la cible doit finir comme s'il n'était pas venu.
-fn detache(depart: impl Fn(&mut Child)) {
+fn detache(depart: impl Fn(&Cible, &mut Child)) {
     let mut cible = Cible::lance("piégée");
     let points = format!("hw {:#x} 4 w mem {:#x} 4", cible.ecrite, cible.gardee);
     let mut debogueur = cible.attache(&format!("{points} bp msvcrt.dll!printf"));
     cible.affiche("cible : attachée");
-    depart(&mut debogueur);
+    depart(&cible, &mut debogueur);
     let (sortie, erreurs, code) = termine(debogueur);
     assert_eq!(code, 0, "{sortie}{erreurs}");
     cible.finit();
@@ -468,7 +470,7 @@ fn detache(depart: impl Fn(&mut Child)) {
 
 #[test]
 fn entree_detache_la_cible_et_retire_les_points_d_arret() {
-    detache(|debogueur| {
+    detache(|_, debogueur| {
         let entree = debogueur.stdin.as_mut().unwrap();
         entree.write_all(b"\n").unwrap();
     });
@@ -476,11 +478,22 @@ fn entree_detache_la_cible_et_retire_les_points_d_arret() {
 
 #[test]
 fn ctrl_c_detache_la_cible_et_retire_les_points_d_arret() {
-    detache(|debogueur| {
+    detache(|_, debogueur| {
         let mut ctrl_c = relance("ctrl_c");
         let resultat = ctrl_c.env("DEBOGUEUR", debogueur.id().to_string()).output();
         let resultat = resultat.unwrap();
         assert!(resultat.status.success(), "{resultat:?}");
+    });
+}
+
+/// Comme quand on quitte `win_debugger ... | more`
+#[test]
+fn une_sortie_fermee_detache_la_cible_et_retire_les_points_d_arret() {
+    detache(|cible, debogueur| {
+        drop(debogueur.stdout.take());
+        // Le débogueur ne s'en aperçoit qu'à l'événement suivant
+        let processus = HANDLE(cible.processus.as_raw_handle());
+        unsafe { DebugBreakProcess(processus) }.unwrap();
     });
 }
 

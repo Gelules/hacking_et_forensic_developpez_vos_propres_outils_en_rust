@@ -33,7 +33,7 @@ fn main() {
 mod win {
     use std::collections::{HashMap, HashSet};
     use std::ffi::{c_void, CString};
-    use std::io::Read;
+    use std::io::{stdout, Read, Write};
     use std::mem;
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
@@ -56,6 +56,15 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 <adresse> : <dll>!<fonction>, comme msvcrt.dll!printf, ou 0x<hexadécimal>";
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+    /// Une sortie fermée (`| more` quitté) détache la cible : une panique y laisserait les points d'arrêt.
+    macro_rules! println {
+        ($($arg:tt)*) => {
+            if writeln!(stdout(), $($arg)*).is_err() {
+                DETACH.store(true, Ordering::Relaxed);
+            }
+        };
+    }
 
     /// Retirer les points d'arrêt et partir, une fois l'événement en cours traité.
     static DETACH: AtomicBool = AtomicBool::new(false);
