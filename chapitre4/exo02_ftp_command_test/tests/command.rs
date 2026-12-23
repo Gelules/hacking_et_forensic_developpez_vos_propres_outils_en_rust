@@ -82,3 +82,15 @@ fn missing_server_is_an_error() {
     let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     failure(&run(&free.to_string()));
 }
+
+#[test]
+fn reply_503_is_a_refusal_unless_user_opened_the_session() {
+    let output = run(&serve(BANNER, &["230 connecte\r\n", "503 deja connecte\r\n", "257 \"/\"\r\n"]).0);
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    // FileZilla Server répond ainsi à un client sans TLS.
+    let (address, session) = serve(BANNER, &["503 Use AUTH first.\r\n", ""]);
+    assert!(failure(&run(&address)).contains("503 Use AUTH first."));
+    assert_eq!(session.join().unwrap(), ["USER ftp\r\n", ""]);
+    let (address, _) = serve(BANNER, &["331 mot de passe\r\n", "230 connecte\r\n", "503 PWD refuse\r\n"]);
+    assert!(failure(&run(&address)).contains("503 PWD refuse"));
+}

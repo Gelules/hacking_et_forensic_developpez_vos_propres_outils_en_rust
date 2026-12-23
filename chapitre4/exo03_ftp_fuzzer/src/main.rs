@@ -30,11 +30,14 @@ fn send_command(address: &str, user: &str, pass: &str, command: &str) -> io::Res
     let stream = TcpStream::connect(address)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut stream = BufReader::new(stream);
+    let mut open = false;
     for line in [&format!("USER {user}"), &format!("PASS {pass}"), command] {
         let reply = recv_reply(&mut stream)?;
-        if !reply.starts_with(['2', '3']) {
+        // Si USER suffit à ouvrir la session (230), un serveur peut répondre 503 à PASS.
+        if !reply.starts_with(['2', '3']) && !(open && reply.starts_with("503")) {
             return Err(io::Error::new(ErrorKind::PermissionDenied, format!("session refusée, {reply}")));
         }
+        open = reply.starts_with("230");
         // Une seule écriture : un serveur simple prend chaque recv() pour une commande.
         stream.get_mut().write_all(format!("{line}\r\n").as_bytes())?;
     }

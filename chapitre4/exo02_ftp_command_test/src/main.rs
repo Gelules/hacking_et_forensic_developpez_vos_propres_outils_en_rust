@@ -6,7 +6,8 @@ use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
 
 /// Affiche une réponse entière, en octets : « 220-… » se termine par « 220 … » (RFC 959, 4.2).
-fn show_reply(stream: &mut BufReader<TcpStream>) -> io::Result<()> {
+/// Rend vrai pour 230 : si USER suffit à ouvrir la session, un serveur peut répondre 503 à PASS.
+fn show_reply(stream: &mut BufReader<TcpStream>, open: bool) -> io::Result<bool> {
     let mut reply = Vec::new();
     loop {
         let start = reply.len();
@@ -20,22 +21,22 @@ fn show_reply(stream: &mut BufReader<TcpStream>) -> io::Result<()> {
             break;
         }
     }
-    if !matches!(reply[0], b'2' | b'3') {
+    if !matches!(reply[0], b'2' | b'3') && !(open && reply.starts_with(b"503")) {
         return Err(io::Error::other(format!("refus du serveur, {}", String::from_utf8_lossy(&reply).trim_end())));
     }
-    Ok(())
+    Ok(reply.starts_with(b"230"))
 }
 
 fn run(address: &str, user: &str, pass: &str) -> io::Result<()> {
     let mut stream = BufReader::new(TcpStream::connect(address)?);
-    show_reply(&mut stream)?;
+    let mut open = show_reply(&mut stream, false)?;
     for command in [&format!("USER {user}"), &format!("PASS {pass}"), "PWD"] {
         stream.get_mut().write_all(format!("{command}\r\n").as_bytes())?;
-        show_reply(&mut stream)?;
+        open = show_reply(&mut stream, open && command != "PWD")?;
     }
     // Le livre n'attend pas de réponse à QUIT : son absence n'est pas un échec.
     let _ = stream.get_mut().write_all(b"QUIT\r\n");
-    let _ = show_reply(&mut stream);
+    let _ = show_reply(&mut stream, false);
     Ok(())
 }
 

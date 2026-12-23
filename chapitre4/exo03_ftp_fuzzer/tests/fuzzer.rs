@@ -210,3 +210,19 @@ fn missing_server_is_an_error_and_not_a_crash() {
     assert!(crashes(&stdout).is_empty(), "{stdout}");
     assert!(!stderr.is_empty() && !stderr.contains("panicked"), "{stderr}");
 }
+
+#[test]
+fn reply_503_is_a_refusal_unless_user_opened_the_session() {
+    let react = |command: &str| match command {
+        "USER ftp\r\n" => Reply("230 connecte"),
+        "PASS ftp\r\n" => Reply("503 deja connecte"),
+        _ => healthy(command),
+    };
+    let (code, stdout, stderr) = fuzz(&[&serve(BANNER, react).0]);
+    assert_eq!((code, stderr.as_str()), (Some(0), ""));
+    assert!(stdout.ends_with("Fuzzing complete.\n"), "{stdout}");
+    // FileZilla Server répond ainsi à un client sans TLS.
+    let react = |command: &str| if command == "USER ftp\r\n" { Reply("503 Use AUTH first.") } else { healthy(command) };
+    let (code, _, stderr) = fuzz(&[&serve(BANNER, react).0]);
+    assert!(code == Some(1) && stderr.contains("503 Use AUTH first."), "{stderr}");
+}
