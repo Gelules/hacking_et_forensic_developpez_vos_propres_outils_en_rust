@@ -2,7 +2,7 @@
 // Crafts and sends a TCP SYN packet with a spoofed source IP
 // Requires root/CAP_NET_RAW privileges
 
-use pnet::datalink::{self, Channel::Ethernet, MacAddr};
+use pnet::datalink::{self, Channel::Ethernet, DataLinkSender, MacAddr};
 use pnet::packet::ethernet::MutableEthernetPacket;
 use pnet::packet::ip::IpNextHeaderProtocols;
 use pnet::packet::ipv4::{self, MutableIpv4Packet};
@@ -55,6 +55,31 @@ fn trame_syn(
     eth_buf
 }
 
+/// Lit `<ip_source_usurpée> <ip_cible> <port_cible> <mac_cible_ou_routeur>`.
+fn lire(args: &[String]) -> (Ipv4Addr, Ipv4Addr, u16, MacAddr) {
+    (
+        args[0].parse().expect("Invalid source IP"),
+        args[1].parse().expect("Invalid destination IP"),
+        args[2].parse().expect("Port cible invalide"),
+        args[3].parse().expect("Adresse MAC invalide"),
+    )
+}
+
+fn envoyer(
+    tx: &mut dyn DataLinkSender,
+    src_mac: MacAddr,
+    (src_ip, dst_ip, dst_port, dst_mac): (Ipv4Addr, Ipv4Addr, u16, MacAddr),
+) {
+    // Port source au hasard, comme RandShort() dans le livre.
+    let src_port = RandomState::new().build_hasher().finish() as u16;
+    let trame = trame_syn(src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port);
+    tx.send_to(&trame, None)
+        .expect("Failed to send packet")
+        .expect("Failed to send packet");
+
+    println!("Spoofed TCP SYN sent: {src_ip}:{src_port} -> {dst_ip}:{dst_port} ({dst_mac})");
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 6 {
@@ -63,12 +88,7 @@ fn main() {
     }
 
     let iface_name = &args[1];
-    let src_ip: Ipv4Addr = args[2].parse().expect("Invalid source IP");
-    let dst_ip: Ipv4Addr = args[3].parse().expect("Invalid destination IP");
-    let dst_port: u16 = args[4].parse().expect("Port cible invalide");
-    let dst_mac: MacAddr = args[5].parse().expect("Adresse MAC invalide");
-    // Port source au hasard, comme RandShort() dans le livre.
-    let src_port = RandomState::new().build_hasher().finish() as u16;
+    let parametres = lire(&args[2..]);
 
     let interfaces = datalink::interfaces();
     let interface = interfaces
@@ -92,17 +112,13 @@ fn main() {
     };
 
     let src_mac = interface.mac.unwrap_or(MacAddr::zero());
-    let trame = trame_syn(src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port);
-    tx.send_to(&trame, None)
-        .expect("Failed to send packet")
-        .expect("Failed to send packet");
-
-    println!("Spoofed TCP SYN sent: {src_ip}:{src_port} -> {dst_ip}:{dst_port} ({dst_mac})");
+    envoyer(&mut *tx, src_mac, parametres);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io;
 
     /// Somme de la RFC 1071 : elle vaut 0 sur des données qui contiennent une somme juste.
     fn somme(donnees: &[u8]) -> u16 {
@@ -116,24 +132,59 @@ mod tests {
         !(somme as u16)
     }
 
+    /// Remet chaque trame à la fonction, qui rend le résultat de l'envoi.
+    struct FauxReseau<F>(F);
+
+    impl<F: FnMut(&[u8]) -> io::Result<()> + Send> DataLinkSender for FauxReseau<F> {
+        fn build_and_send(
+            &mut self,
+            _: usize,
+            _: usize,
+            _: &mut dyn FnMut(&mut [u8]),
+        ) -> Option<io::Result<()>> {
+            None
+        }
+
+        fn send_to(
+            &mut self,
+            trame: &[u8],
+            _: Option<datalink::NetworkInterface>,
+        ) -> Option<io::Result<()>> {
+            Some((self.0)(trame))
+        }
+    }
+
+    fn envoi(reseau: impl FnMut(&[u8]) -> io::Result<()> + Send) {
+        let args = ["10.9.0.111", "10.9.0.2", "4000", "02:00:00:00:00:02"].map(String::from);
+        let src_mac = MacAddr::new(2, 0, 0, 0, 0, 1);
+        envoyer(&mut FauxReseau(reseau), src_mac, lire(&args));
+    }
+
+    #[test]
+    #[should_panic(expected = "Failed to send packet")]
+    fn echec_d_envoi_signale() {
+        envoi(|_| Err(io::ErrorKind::NetworkDown.into()));
+    }
+
     #[test]
     fn syn_usurpe_vers_la_mac_et_le_port_demandes() {
-        let trame = trame_syn(
-            MacAddr::new(2, 0, 0, 0, 0, 1),
-            MacAddr::new(2, 0, 0, 0, 0, 2),
-            Ipv4Addr::new(10, 9, 0, 111),
-            Ipv4Addr::new(10, 9, 0, 2),
-            0x1234,
-            4000,
-        );
-        let (ethernet, paquet) = trame.split_at(14);
+        let mut trames = Vec::new();
+        for _ in 0..3 {
+            envoi(|trame| {
+                trames.push(trame.to_vec());
+                Ok(())
+            });
+        }
+        let (ethernet, paquet) = trames[0].split_at(14);
         assert_eq!(ethernet, [2, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 1, 0x08, 0x00]);
 
         let (ip, tcp) = paquet.split_at(20);
         assert_eq!(ip[12..], [10, 9, 0, 111, 10, 9, 0, 2]);
         assert_eq!(somme(ip), 0);
 
-        assert_eq!(tcp[..4], [0x12, 0x34, 0x0f, 0xa0]);
+        // Port source au hasard : trois tirages égaux ont une chance sur 4 milliards.
+        assert!(trames.iter().any(|t| t[34..36] != tcp[..2]));
+        assert_eq!(tcp[2..4], 4000u16.to_be_bytes());
         assert_eq!(tcp[13], 0x02);
         let pseudo_entete = [0, 6, 0, 20];
         assert_eq!(somme(&[&ip[12..], &pseudo_entete, tcp].concat()), 0);
