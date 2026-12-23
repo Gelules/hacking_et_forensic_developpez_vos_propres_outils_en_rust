@@ -21,7 +21,8 @@ fn lancer(url: &str, statut: &'static str, page: &'static str) -> Output {
     });
     Command::new(env!("CARGO_BIN_EXE_tp4_subdomain_parser"))
         .arg(url)
-        .env("http_proxy", mandataire)
+        // En majuscules : reqwest la préfère à http_proxy, que la machine peut définir.
+        .env("HTTP_PROXY", mandataire)
         .env_remove("no_proxy")
         .env_remove("NO_PROXY")
         .output()
