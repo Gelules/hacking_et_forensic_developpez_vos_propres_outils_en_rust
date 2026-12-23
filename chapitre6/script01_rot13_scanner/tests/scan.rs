@@ -18,7 +18,7 @@ fn scanne(nom: &str, dictionnaire: &[u8], cible: &OsStr, prepare: impl Fn(&Path)
     prepare(&dir);
     let sortie = Command::new(env!("CARGO_BIN_EXE_script01_rot13_scanner")).arg(cible).current_dir(&dir).output().unwrap();
     fs::remove_dir_all(&dir).unwrap();
-    let mut lignes: Vec<String> = String::from_utf8_lossy(&sortie.stdout).lines().map(String::from).collect();
+    let mut lignes: Vec<String> = sortie.stdout.escape_ascii().to_string().split_terminator("\\n").map(String::from).collect();
     lignes.sort();
     (lignes, String::from_utf8_lossy(&sortie.stderr).into_owned(), sortie.status.success())
 }
@@ -73,7 +73,7 @@ fn dossier_au_nom_latin1() {
         fs::create_dir(d.join(nom)).unwrap();
         fs::write(d.join(nom).join("a.txt"), SECRET).unwrap();
     });
-    assert_eq!(lignes.len(), 1, "{erreurs}");
+    assert_eq!(lignes, [r"dos_\xe9/a.txt peut contenir un cryptage ROT-13."], "{erreurs}");
 }
 
 #[test]

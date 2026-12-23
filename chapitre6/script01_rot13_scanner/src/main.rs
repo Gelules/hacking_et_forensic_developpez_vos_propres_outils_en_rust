@@ -1,4 +1,5 @@
-use std::{env, fs, io};
+use std::io::{self, Write};
+use std::{env, fs};
 use walkdir::WalkDir;
 
 fn rot13(c: u8) -> u8 {
@@ -37,7 +38,7 @@ fn main() {
         let words = decoded.split(|c| matches!(c, b' ' | b'\t'..=b'\r')).filter(|w| !w.is_empty());
         let score: i64 = words.map(|w| if dict.contains(&w) { 1 } else { -1 }).sum();
         if score > 0 {
-            println!("{} peut contenir un cryptage ROT-13.", path.display());
+            io::stdout().write_all(&[path.as_os_str().as_encoded_bytes(), b" peut contenir un cryptage ROT-13.\n"].concat()).unwrap();
         }
     }
     if incomplet { std::process::exit(1); }
