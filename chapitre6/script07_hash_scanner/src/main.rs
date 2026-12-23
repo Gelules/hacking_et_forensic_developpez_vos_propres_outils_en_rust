@@ -8,14 +8,15 @@ use std::{env, fs};
 fn infecte(service: &str, hash: &str) -> io::Result<bool> {
     let mut stream = TcpStream::connect(service)?;
     stream.write_all(format!("{hash}\r\n").as_bytes())?;
-    let mut response = Vec::new();
-    stream.read_to_end(&mut response)?;
-    let response = String::from_utf8_lossy(&response);
-    // Un verdict répète l'empreinte ; une réponse vide ou un message d'erreur, non.
-    if !response.contains(hash) {
-        return Err(io::Error::other(format!("réponse inexploitable {response:?}")));
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    // Un verdict répète l'empreinte, puis donne un horodatage et un taux de détection, ou NO_DATA.
+    let verdict = response.lines().find(|l| l.starts_with(hash)).unwrap_or_default();
+    match verdict.split_whitespace().collect::<Vec<_>>()[..] {
+        [_, _, "NO_DATA"] => Ok(false),
+        [_, _, taux] if taux.parse::<u8>().is_ok() => Ok(true),
+        _ => Err(io::Error::other(format!("réponse inexploitable {response:?}"))),
     }
-    Ok(!response.contains("NO_DATA"))
 }
 
 /// Rend faux si un fichier ou un dossier n'a pas pu être vérifié.
@@ -111,6 +112,9 @@ mod tests {
         for (cas, repond) in [
             ("vide", (|_| String::new()) as fn(&str) -> String),
             ("message d'erreur", |_| "Error: too many queries, try again later\n".into()),
+            ("erreur citant l'empreinte", |hash| format!("Error: {hash} 42\n")),
+            ("coupée après l'horodatage", |hash| format!("{hash} 1258054790 ")),
+            ("coupée dans NO_DATA", |hash| format!("{hash} 1258054790 NO_DA")),
         ] {
             assert!(infecte(&faux_service(repond).0, MALWARE).is_err(), "{cas}");
         }
