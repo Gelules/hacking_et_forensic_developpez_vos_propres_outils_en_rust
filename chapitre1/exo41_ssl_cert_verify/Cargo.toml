@@ -5,3 +5,7 @@ edition = "2021"
 
 [dependencies]
 native-tls = "0.2"
+x509-parser = "0.18"
+
+[dev-dependencies]
+rcgen = "0.14"
