@@ -17,6 +17,11 @@ fn main() -> ExitCode {
         code = ExitCode::FAILURE;
         partial
     });
+    // La crate id3 rend une étiquette vide, sans erreur, quand un en-tête étendu ID3v2.3 la décale.
+    if tag.frames().next().is_none() {
+        eprintln!("Étiquette ID3 vide ou illisible");
+        code = ExitCode::FAILURE;
+    }
 
     // La crate id3 met un octet nul entre plusieurs valeurs, et dans « AC/DC » en ID3v2.3.
     let show = |value: Option<&str>| {

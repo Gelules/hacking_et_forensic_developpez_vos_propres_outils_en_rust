@@ -74,6 +74,18 @@ fn affiche_les_etiquettes_lues_avant_une_trame_abimee() {
 }
 
 #[test]
+fn signale_une_etiquette_lue_vide() {
+    // Un en-tête étendu ID3v2.3 de dix octets, placé avant les trames.
+    let mut extended = id3v2(3, &[(b"TPE1", b"\0Alice")]);
+    extended[5] = 0x40;
+    extended[9] += 10;
+    extended.splice(10..10, [0, 0, 0, 6, 0, 0, 0, 0, 0, 0]);
+    for (test, tag) in [("etendu", extended), ("vide", id3v2(3, &[]))] {
+        check(&run(test, &tag), "Artiste: inconnu\nAlbum: inconnu\nTitre: inconnu\n", 1);
+    }
+}
+
+#[test]
 fn echoue_sans_etiquette() {
     check(&run("nu", b"du son, sans etiquette"), "", 1);
 }
