@@ -52,7 +52,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
   bp <adresse>                   logiciel (INT3)
   hw <adresse> 1 x               matériel, à l'exécution
   hw <adresse> <1|2|4> <w|rw>    matériel, à l'écriture ou à tout accès
-  mem <adresse> <taille>         mémoire, par pages de garde de 4 Kio
+  mem <adresse> <taille>         mémoire, un arrêt pour chaque page de 4 Kio de la zone
 <adresse> : <dll>!<fonction>, comme msvcrt.dll!printf, ou 0x<hexadécimal>";
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
