@@ -1,29 +1,40 @@
+mod pop3;
+
+use pop3::Pop3;
 use std::env;
-use std::io::{BufRead, BufReader, Write};
+use std::error::Error;
+use std::io::{self, Write};
 use std::net::TcpStream;
 
-fn read_response(reader: &mut BufReader<TcpStream>) -> String {
-    let mut line = String::new();
-    reader.read_line(&mut line).unwrap();
-    line
+fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let stream = TcpStream::connect(pop3::address(&args[1], 110))?;
+    let mut pop = Pop3::login(stream, &args[2], &args[3])?;
+    let stat = pop.command("STAT")?;
+    let mut numbers = stat.split_whitespace().skip(1).map(str::parse::<usize>);
+    let (Some(Ok(count)), Some(Ok(size))) = (numbers.next(), numbers.next()) else {
+        return Err(format!("réponse à STAT illisible : {stat}").into());
+    };
+    println!("Nombre de mails: {count}");
+    println!("Taille totale: {size}");
+    for i in 1..=count {
+        let (status, message) = pop.multiline(&format!("RETR {i}"))?;
+        println!("{status}");
+        io::stdout().write_all(&message)?;
+        println!("{} octets", message.len());
+    }
+    // tout est déjà lu : l'échec de QUIT, ignoré aussi par poplib, ne change rien
+    pop.command("QUIT").ok();
+    Ok(())
 }
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 4 {
-        eprintln!("Usage: {} <serveur_pop> <user> <pass>", args[0]);
+        eprintln!("Usage: {} <serveur_pop[:port]> <user> <pass>", args[0]);
         std::process::exit(1);
     }
-    let mut stream = TcpStream::connect(format!("{}:110", args[1])).unwrap();
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    println!("{}", read_response(&mut reader));
-    write!(stream, "USER {}\r\n", args[2]).unwrap();
-    println!("{}", read_response(&mut reader));
-    write!(stream, "PASS {}\r\n", args[3]).unwrap();
-    println!("{}", read_response(&mut reader));
-    write!(stream, "STAT\r\n").unwrap();
-    let stat = read_response(&mut reader);
-    println!("Stat: {stat}");
-    write!(stream, "QUIT\r\n").unwrap();
-    println!("{}", read_response(&mut reader));
+    if let Err(e) = run(&args) {
+        eprintln!("Erreur: {e}");
+        std::process::exit(1);
+    }
 }
