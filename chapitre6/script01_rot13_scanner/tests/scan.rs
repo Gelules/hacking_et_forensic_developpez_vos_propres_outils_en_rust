@@ -5,9 +5,9 @@ use std::os::unix::{ffi::OsStrExt, fs::symlink};
 use std::path::Path;
 use std::process::Command;
 
-// « rendez vous ce soir » en ROT13
-const SECRET: &[u8] = b"eraqrm ibhf pr fbve\n";
-const DICTIONNAIRE: &[u8] = b"rendez\nvous\nce\nsoir\n";
+// « RENDEZ vous ce soir » en ROT13
+const SECRET: &[u8] = b"ERAQRM ibhf pr fbve\n";
+const DICTIONNAIRE: &[u8] = b"RENDEZ\nvous\nce\nsoir\n";
 
 /// Prépare un dossier, y lance l'outil et rend (lignes triées, erreurs, succès).
 fn scanne(nom: &str, dictionnaire: &[u8], cible: &OsStr, prepare: impl Fn(&Path)) -> (Vec<String>, String, bool) {
@@ -25,11 +25,11 @@ fn scanne(nom: &str, dictionnaire: &[u8], cible: &OsStr, prepare: impl Fn(&Path)
 
 #[test]
 fn texte_et_dictionnaire_latin1() {
-    // « caché » s'écrit cach\xe9 en latin-1 ; « cachè » est un autre mot, absent des deux dictionnaires.
+    // « caché » s'écrit cach\xe9 en latin-1 ; « cachè » est un autre mot, absent des deux dictionnaires. Un mot reconnu sur deux ne suffit pas.
     for (dictionnaire, secret) in [(&b"rendez\nvous\n"[..], &b"eraqrm ibhf pnpu\xe9\n"[..]), (b"cach\xe9\r\n", b"pnpu\xe9\n")] {
         let (lignes, erreurs, succes) = scanne("latin1", dictionnaire, ".".as_ref(), |d| {
             fs::write(d.join("a.txt"), secret).unwrap();
-            fs::write(d.join("b.txt"), b"pnpu\xe8\n").unwrap();
+            fs::write(d.join("b.txt"), b"eraqrm pnpu\xe8\n").unwrap();
         });
         assert_eq!(lignes, ["./a.txt peut contenir un cryptage ROT-13."], "{erreurs}");
         assert!(succes);
@@ -39,7 +39,7 @@ fn texte_et_dictionnaire_latin1() {
 #[test]
 fn tabulation_verticale_separe_les_mots() {
     // split() de Python la prend pour un blanc ; Word s'en sert pour ses retours à la ligne forcés.
-    let (lignes, ..) = scanne("blancs", DICTIONNAIRE, ".".as_ref(), |d| fs::write(d.join("a.txt"), b"eraqrm\x0bibhf").unwrap());
+    let (lignes, ..) = scanne("blancs", DICTIONNAIRE, ".".as_ref(), |d| fs::write(d.join("a.txt"), b"ERAQRM\x0bibhf").unwrap());
     assert_eq!(lignes, ["./a.txt peut contenir un cryptage ROT-13."]);
 }
 
