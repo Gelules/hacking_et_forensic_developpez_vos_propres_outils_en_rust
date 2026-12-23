@@ -10,7 +10,7 @@ members = [
     "chapitre1/exo07_tcp_server",
     "chapitre1/exo08_tcp_accept",
     "chapitre1/exo09_chat_server",
-    "chapitre1/exo10_reverse_shell",
+    "chapitre1/exo10_remote_shell",
     "chapitre1/exo11_dns_lookup",
     "chapitre1/exo12_dns_all_entries",
     "chapitre1/exo13_dns_tcp_only",

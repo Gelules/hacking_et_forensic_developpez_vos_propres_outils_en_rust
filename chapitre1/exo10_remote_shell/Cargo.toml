@@ -1,5 +1,5 @@
 [package]
-name = "exo10_reverse_shell"
+name = "exo10_remote_shell"
 version = "0.1.0"
 edition = "2021"
 
