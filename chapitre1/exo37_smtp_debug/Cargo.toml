@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-lettre = { version = "0.11", features = ["tracing"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tracing"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
