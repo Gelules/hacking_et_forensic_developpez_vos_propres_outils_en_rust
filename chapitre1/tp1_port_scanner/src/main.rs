@@ -92,4 +92,13 @@ mod tests {
         listener.accept().unwrap();
         assert_eq!(state.join().unwrap(), ('+', "ouvert"));
     }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn un_refus_l_emporte_sur_un_delai_depasse() {
+        let (_listener, addr, _clients) = saturated();
+        // Sous Linux, 127.0.0.2 est aussi la machine locale, et ce port y est fermé.
+        let closed = "127.0.0.2:0".parse().unwrap();
+        assert_eq!(probe(&[closed, addr], addr.port()), ('-', "fermé"));
+    }
 }
