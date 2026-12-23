@@ -180,6 +180,7 @@ fn enregistre_chaque_plantage_et_poursuit() {
     // Les deux dernières itérations ne plantent pas
     assert!(sortie.contains("cible : exception gérée"), "{sortie}");
     assert!(sortie.contains("cible : fils terminé"), "{sortie}");
+    assert!(sortie.contains("5 itération(s), 3 plantage(s)"), "{sortie}");
     let enregistres = "0.dat 0_orig.dat 1.dat 1_orig.dat 2.dat 2_orig.dat crash-0 crash-1 crash-2";
     let crashes = campagne.contient("crashes").join(" ");
     assert_eq!(crashes, enregistres, "{sortie}");
