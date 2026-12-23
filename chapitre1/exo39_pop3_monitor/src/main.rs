@@ -1,41 +1,54 @@
+mod pop3;
+
+use mailparse::MailHeaderMap;
+use pop3::Pop3;
 use std::env;
-use std::io::{BufRead, BufReader, Write};
+use std::error::Error;
 use std::net::TcpStream;
 
-fn send_cmd(stream: &mut TcpStream, reader: &mut BufReader<TcpStream>, cmd: &str) -> String {
-    write!(stream, "{cmd}\r\n").unwrap();
-    let mut line = String::new();
-    reader.read_line(&mut line).unwrap();
-    line
+fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let stream = TcpStream::connect(pop3::address(&args[1], 110))?;
+    let mut pop = Pop3::login(stream, &args[2], &args[3])?;
+    let stat = pop.command("STAT")?;
+    let mut numbers = stat.split_whitespace().skip(1).map(str::parse::<usize>);
+    let (Some(Ok(count)), Some(Ok(size))) = (numbers.next(), numbers.next()) else {
+        return Err(format!("réponse à STAT illisible : {stat}").into());
+    };
+    println!("Nombre de mails: {count}");
+    println!("Taille totale: {size}");
+    let expected = args[4].to_lowercase();
+    let mut unread = 0;
+    for i in 1..=count {
+        let (_, message) = pop.multiline(&format!("RETR {i}"))?;
+        match mailparse::parse_headers(&message) {
+            Ok((headers, _)) => {
+                let from = headers.get_first_value("From").unwrap_or_default();
+                if from.to_lowercase().contains(&expected) {
+                    println!("Message URGENT de {from}");
+                }
+            }
+            Err(e) => {
+                eprintln!("Message {i}, en-têtes illisibles : {e}");
+                unread += 1;
+            }
+        }
+    }
+    // tout est déjà lu : l'échec de QUIT, ignoré aussi par poplib, ne change rien
+    pop.command("QUIT").ok();
+    if unread > 0 {
+        return Err(format!("{unread} message(s) non vérifié(s)").into());
+    }
+    Ok(())
 }
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 5 {
-        eprintln!("Usage: {} <serveur_pop> <user> <pass> <email_attendu>", args[0]);
+        eprintln!("Usage: {} <serveur_pop[:port]> <user> <pass> <email_attendu>", args[0]);
         std::process::exit(1);
     }
-    let mut stream = TcpStream::connect(format!("{}:110", args[1])).unwrap();
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let mut line = String::new();
-    reader.read_line(&mut line).unwrap();
-    send_cmd(&mut stream, &mut reader, &format!("USER {}", args[2]));
-    send_cmd(&mut stream, &mut reader, &format!("PASS {}", args[3]));
-    let stat = send_cmd(&mut stream, &mut reader, "STAT");
-    let count: usize = stat.split_whitespace().nth(1).unwrap_or("0").parse().unwrap_or(0);
-    println!("Nombre de mails: {count}");
-    for i in 1..=count {
-        write!(stream, "RETR {i}\r\n").unwrap();
-        let mut mail = String::new();
-        loop {
-            let mut l = String::new();
-            reader.read_line(&mut l).unwrap();
-            if l.trim() == "." { break; }
-            mail.push_str(&l);
-        }
-        if mail.contains(&args[4]) {
-            println!("Message URGENT de {}", args[4]);
-        }
+    if let Err(e) = run(&args) {
+        eprintln!("Erreur: {e}");
+        std::process::exit(1);
     }
-    send_cmd(&mut stream, &mut reader, "QUIT");
 }
