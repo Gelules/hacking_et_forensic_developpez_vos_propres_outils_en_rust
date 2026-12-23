@@ -67,11 +67,9 @@ fn main() {
     }
     .unwrap();
 
-    let (host, port) = match server.split_once(':') {
-        Some((host, port)) if !port.contains(':') => (host, port.parse().expect("port invalide")),
-        _ => (server.as_str(), 25),
-    };
-    let mailer = SmtpTransport::builder_dangerous(host).port(port).build();
+    // une adresse IPv6 contient plusieurs « : » : pas de port
+    let (host, port) = server.split_once(':').filter(|(_, port)| !port.contains(':')).unwrap_or((&server, "25"));
+    let mailer = SmtpTransport::builder_dangerous(host).port(port.parse().expect("port invalide")).build();
     match mailer.send(&email) {
         Ok(_) => println!("Email envoyé!"),
         Err(e) => {

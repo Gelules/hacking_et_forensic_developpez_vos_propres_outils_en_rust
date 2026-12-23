@@ -12,7 +12,7 @@ fn main() {
     }
     let mut email = Message::builder().from(args[2].parse().expect("adresse <from> invalide"));
     for to in args[3].split(',') {
-        email = email.to(to.trim().parse().expect("adresse <to> invalide"));
+        email = email.to(to.parse().expect("adresse <to> invalide"));
     }
     println!("Entrez le message :");
     let mut body = Vec::new();
@@ -25,11 +25,9 @@ fn main() {
             .body(e.into_bytes()),
     }
     .unwrap();
-    let (host, port) = match args[1].split_once(':') {
-        Some((host, port)) if !port.contains(':') => (host, port.parse().expect("port invalide")),
-        _ => (args[1].as_str(), 25),
-    };
-    let mailer = SmtpTransport::builder_dangerous(host).port(port).build();
+    // une adresse IPv6 contient plusieurs « : » : pas de port
+    let (host, port) = args[1].split_once(':').filter(|(_, port)| !port.contains(':')).unwrap_or((&args[1], "25"));
+    let mailer = SmtpTransport::builder_dangerous(host).port(port.parse().expect("port invalide")).build();
     match mailer.send(&email) {
         Ok(_) => println!("Email envoyé avec succès"),
         Err(e) => {
