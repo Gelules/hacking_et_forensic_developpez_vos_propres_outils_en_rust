@@ -32,12 +32,14 @@ fn main() {
 #[cfg(target_os = "windows")]
 mod win {
     use std::collections::{HashMap, HashSet};
-    use std::ffi::CString;
+    use std::ffi::{c_void, CString};
     use std::io::Read;
     use std::mem;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
     use windows::core::{Owned, HSTRING, PCSTR, PWSTR};
     use windows::Win32::Foundation::*;
+    use windows::Win32::System::Console::*;
     use windows::Win32::System::Diagnostics::Debug::*;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     use windows::Win32::System::LibraryLoader::*;
@@ -55,8 +57,29 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-    /// Entrée a été pressée : rendre la main au processus attaché.
+    /// Retirer les points d'arrêt et partir, une fois l'événement en cours traité.
     static DETACH: AtomicBool = AtomicBool::new(false);
+
+    /// Le processus attaché, jusqu'à la première demande de détachement.
+    static ATTACHED: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
+    /// Entrée ou Ctrl+C : détache le processus, qu'un point d'arrêt oublié ferait planter.
+    /// Un second Ctrl+C interrompt le débogueur.
+    unsafe extern "system" fn detach(event: u32) -> BOOL {
+        DETACH.store(true, Ordering::Relaxed);
+        let process = HANDLE(ATTACHED.swap(null_mut(), Ordering::Relaxed));
+        if process.is_invalid() {
+            return FALSE;
+        }
+        if let Err(e) = DebugBreakProcess(process) {
+            eprintln!("Détachement au prochain événement : {e}");
+        }
+        if event == CTRL_CLOSE_EVENT {
+            // Au retour de cette fonction, Windows tuerait le débogueur avant qu'il ait fini
+            Sleep(INFINITE);
+        }
+        TRUE
+    }
 
     const PAGE: usize = 4096;
     const INT3: u8 = 0xCC;
@@ -149,14 +172,12 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             println!("Attached to PID {pid}");
             print_threads(pid)?;
 
-            println!("Entrée pour se détacher");
-            let handle = process.0 as usize;
-            std::thread::spawn(move || {
+            println!("Entrée ou Ctrl+C pour se détacher");
+            ATTACHED.store(process.0, Ordering::Relaxed);
+            SetConsoleCtrlHandler(Some(detach), true)?;
+            std::thread::spawn(|| {
                 if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
-                    DETACH.store(true, Ordering::Relaxed);
-                    if let Err(e) = DebugBreakProcess(HANDLE(handle as _)) {
-                        eprintln!("Détachement au prochain événement : {e}");
-                    }
+                    let _ = detach(CTRL_C_EVENT);
                 }
             });
             let mut debugger = Debugger::new(pid, process, requested);

@@ -5,14 +5,17 @@
 use std::env::current_exe;
 use std::ffi::{c_char, c_int};
 use std::io::{BufRead, BufReader, Lines, Read, Write};
+use std::os::windows::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, Instant};
 use windows::core::s;
 use windows::Win32::Foundation::*;
+use windows::Win32::System::Console::*;
 use windows::Win32::System::Diagnostics::Debug::*;
 use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 type Printf = unsafe extern "C" fn(*const c_char, ...) -> c_int;
 
@@ -96,6 +99,14 @@ fn cible() {
             utilise_tout(printf, 0);
             println!("cible : fin");
         }
+        // Appuie sur Ctrl+C dans la console du débogueur
+        "ctrl_c" => unsafe {
+            let debogueur = std::env::var("DEBOGUEUR").unwrap();
+            let _ = FreeConsole();
+            AttachConsole(debogueur.parse().unwrap()).unwrap();
+            SetConsoleCtrlHandler(None, true).unwrap();
+            GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0).unwrap();
+        },
         _ => {}
     }
 }
@@ -190,11 +201,13 @@ fn termine(mut programme: Child) -> (String, String, i32) {
 }
 
 /// Lance le débogueur sur `sujet`, les mots de `points` étant séparés par des espaces.
+/// Il a sa propre console : un Ctrl+C n'y atteint que lui.
 fn debogue(mode: &str, sujet: &str, points: &str, cible: &str) -> Child {
     Command::new(env!("CARGO_BIN_EXE_win_debugger"))
         .args([mode, sujet])
         .args(points.split_whitespace())
         .env("CIBLE", cible)
+        .creation_flags(CREATE_NO_WINDOW.0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -441,16 +454,34 @@ fn un_point_d_arret_impossible_est_une_erreur_sans_effet_sur_la_cible() {
     }
 }
 
-#[test]
-fn entree_detache_la_cible_et_retire_les_points_d_arret() {
+/// Fait partir le débogueur une fois ses points d'arrêt posés ; la cible doit finir comme s'il n'était pas venu.
+fn detache(depart: impl Fn(&mut Child)) {
     let mut cible = Cible::lance("piégée");
     let points = format!("hw {:#x} 4 w mem {:#x} 4", cible.ecrite, cible.gardee);
     let mut debogueur = cible.attache(&format!("{points} bp msvcrt.dll!printf"));
     cible.affiche("cible : attachée");
-    debogueur.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+    depart(&mut debogueur);
     let (sortie, erreurs, code) = termine(debogueur);
     assert_eq!(code, 0, "{sortie}{erreurs}");
     cible.finit();
+}
+
+#[test]
+fn entree_detache_la_cible_et_retire_les_points_d_arret() {
+    detache(|debogueur| {
+        let entree = debogueur.stdin.as_mut().unwrap();
+        entree.write_all(b"\n").unwrap();
+    });
+}
+
+#[test]
+fn ctrl_c_detache_la_cible_et_retire_les_points_d_arret() {
+    detache(|debogueur| {
+        let mut ctrl_c = relance("ctrl_c");
+        let resultat = ctrl_c.env("DEBOGUEUR", debogueur.id().to_string()).output();
+        let resultat = resultat.unwrap();
+        assert!(resultat.status.success(), "{resultat:?}");
+    });
 }
 
 #[test]
