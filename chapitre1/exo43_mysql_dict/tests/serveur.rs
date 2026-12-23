@@ -40,6 +40,6 @@ fn valeurs_longues_entieres() {
     assert!(sortie.status.success(), "{sortie:?}");
     assert_eq!(
         String::from_utf8_lossy(&sortie.stdout),
-        "{id: '1', pseudo: 'Administrateur', ne_le: '2012-01-02'}\n{id: '2', pseudo: 'Éléonore', ne_le: NULL}\n"
+        "{id: 1, pseudo: 'Administrateur', ne_le: '2012-01-02'}\n{id: 2, pseudo: 'Éléonore', ne_le: NULL}\n"
     );
 }
