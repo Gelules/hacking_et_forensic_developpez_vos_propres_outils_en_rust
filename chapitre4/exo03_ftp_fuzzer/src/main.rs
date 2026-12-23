@@ -2,61 +2,94 @@
 // Sends MKD, CWD, STOR commands with increasingly long arguments to find buffer overflows
 
 use std::env;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
+use std::time::Duration;
 
-fn recv_line(reader: &mut BufReader<&TcpStream>) -> std::io::Result<String> {
-    let mut line = String::new();
-    reader.read_line(&mut line)?;
-    Ok(line)
-}
-
-fn send_cmd(stream: &mut TcpStream, reader: &mut BufReader<&TcpStream>, cmd: &str) -> std::io::Result<String> {
-    writeln!(stream, "{cmd}\r")?;
-    recv_line(reader)
-}
-
-fn try_fuzz(host: &str, user: &str, pass: &str, cmd_name: &str, payload: &str) -> std::io::Result<String> {
-    let mut stream = TcpStream::connect(format!("{host}:21"))?;
-    stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok();
-    let reader_stream = stream.try_clone()?;
-    let mut reader = BufReader::new(&reader_stream);
-
-    recv_line(&mut reader)?;
-    send_cmd(&mut stream, &mut reader, &format!("USER {user}"))?;
-    send_cmd(&mut stream, &mut reader, &format!("PASS {pass}"))?;
-    let resp = send_cmd(&mut stream, &mut reader, &format!("{cmd_name} {payload}"))?;
-    let _ = send_cmd(&mut stream, &mut reader, "QUIT");
-    Ok(resp)
-}
-
-fn fuzz_command(host: &str, user: &str, pass: &str, cmd_name: &str) {
-    println!("Fuzzing {cmd_name}...");
-    for size in (100..=2000).step_by(100) {
-        let payload = "A".repeat(size);
-        match try_fuzz(host, user, pass, cmd_name, &payload) {
-            Ok(resp) => println!("  {cmd_name} with {size} bytes: {}", resp.trim()),
-            Err(e) => {
-                println!("  CRASH at {size} bytes for {cmd_name}! ({e})");
-                return;
-            }
+/// Lit une réponse entière, en octets : « 220-… » se termine par « 220 … » (RFC 959, 4.2).
+fn recv_reply(stream: &mut BufReader<TcpStream>) -> io::Result<String> {
+    let mut reply = Vec::new();
+    loop {
+        let start = reply.len();
+        stream.read_until(b'\n', &mut reply).map_err(|e| match e.kind() {
+            ErrorKind::WouldBlock | ErrorKind::TimedOut => io::Error::new(ErrorKind::TimedOut, "aucune réponse en 5 s"),
+            _ => e,
+        })?;
+        let line = &reply[start..];
+        if !line.ends_with(b"\n") {
+            return Err(io::Error::new(ErrorKind::UnexpectedEof, "connexion fermée par le serveur"));
+        }
+        if line.get(..3) == reply.get(..3) && line.get(3) != Some(&b'-') {
+            return Ok(String::from_utf8_lossy(&reply).trim_end().to_string());
         }
     }
 }
 
+/// Ouvre une session et y envoie `command`. En cas d'erreur, `command` n'est pas partie.
+fn send_command(address: &str, user: &str, pass: &str, command: &str) -> io::Result<BufReader<TcpStream>> {
+    let stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut stream = BufReader::new(stream);
+    for line in [&format!("USER {user}"), &format!("PASS {pass}"), command] {
+        let reply = recv_reply(&mut stream)?;
+        if !reply.starts_with(['2', '3']) {
+            return Err(io::Error::new(ErrorKind::PermissionDenied, format!("session refusée, {reply}")));
+        }
+        // Une seule écriture : un serveur simple prend chaque recv() pour une commande.
+        stream.get_mut().write_all(format!("{line}\r\n").as_bytes())?;
+    }
+    Ok(stream)
+}
+
+/// La session ne s'ouvre plus : seule la dernière charge envoyée peut être en cause.
+fn stop(last: &str, error: io::Error) -> ! {
+    if last.is_empty() || error.kind() == ErrorKind::PermissionDenied {
+        eprintln!("Erreur: {error} (dernière charge envoyée: {})", if last.is_empty() { "aucune" } else { last });
+        std::process::exit(1);
+    }
+    println!("  CRASH at {last}! Le serveur ne répond plus ({error})");
+    std::process::exit(0);
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() < 4 {
-        eprintln!("Usage: exo03_ftp_fuzzer <host> <user> <pass>");
+    if args.len() < 2 {
+        eprintln!("Usage: exo03_ftp_fuzzer <host[:port]> [user] [pass]   (ftp/ftp par défaut)");
         std::process::exit(1);
     }
 
+    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
     let host = &args[1];
-    let user = &args[2];
-    let pass = &args[3];
+    let address = if host.matches(':').count() == 1 || host.contains("]:") {
+        host.clone()
+    } else {
+        format!("{host}:21")
+    };
+    let user = args.get(2).map_or("ftp", String::as_str);
+    let pass = args.get(3).map_or("ftp", String::as_str);
 
-    for cmd in &["MKD", "CWD", "STOR"] {
-        fuzz_command(host, user, pass, cmd);
+    let mut last = String::new();
+    for cmd in ["MKD", "CWD", "STOR"] {
+        println!("Fuzzing {cmd}...");
+        for size in (10..=2000).step_by(10) {
+            // Comme dans le livre, l'argument commence par une espace, comptée dans sa taille.
+            let argument = format!(" {}", "A".repeat(size));
+            let mut stream = send_command(&address, user, pass, &format!("{cmd} {argument}"))
+                .unwrap_or_else(|e| stop(&last, e));
+            last = format!("{} bytes for {cmd}", argument.len());
+            match recv_reply(&mut stream) {
+                Ok(reply) => println!("  {cmd} with {} bytes: {reply}", argument.len()),
+                Err(e) => {
+                    println!("  CRASH at {last}! ({e})");
+                    break;
+                }
+            }
+            // Un serveur touché peut ne tomber qu'au QUIT : on attend qu'il l'ait traité.
+            let _ = stream.get_mut().write_all(b"QUIT\r\n");
+            let _ = recv_reply(&mut stream);
+        }
+        // Le serveur a pu tomber, même après avoir répondu à la dernière charge.
+        send_command(&address, user, pass, "QUIT").unwrap_or_else(|e| stop(&last, e));
     }
 
     println!("Fuzzing complete.");
