@@ -1,0 +1,4 @@
+[package]
+name = "exo01_ftp_connect_test"
+version = "0.1.0"
+edition = "2021"

@@ -98,6 +98,45 @@ Chaque outil est un binaire Rust indépendant dans un répertoire dédié.
 | `tp4_subdomain_parser` | Extracteur de sous-domaines |
 | `tp5_mysql_bruteforce` | Brute force MySQL |
 
+### Chapitre 2 - Scapy (pnet)
+
+| Répertoire | Description |
+|---|---|
+| `exo01_icmp_send` | Envoi d'un paquet ICMP echo request |
+| `exo02_covert_channel` | Canal caché via le champ IP ID des paquets ICMP |
+| `exo03_ip_spoof` | IP spoofing - paquet TCP SYN avec IP source falsifiée |
+
+> Nécessite les privilèges root/CAP_NET_RAW. Utilise la crate `pnet` (équivalent de Scapy).
+
+### Chapitre 3 - Débogage Windows (Win32 Debug API)
+
+| Répertoire | Description |
+|---|---|
+| `win_debugger` | Débogueur Windows complet (création de processus, attachement, énumération des threads, lecture des registres, breakpoints logiciels/matériels/mémoire, boucle d'événements de débogage) |
+
+> Compilable sur toutes les plateformes mais fonctionnel uniquement sous Windows. Utilise la crate `windows`.
+
+### Chapitre 4 - Fuzzing
+
+| Répertoire | Description |
+|---|---|
+| `exo01_ftp_connect_test` | Test de connexion FTP (sockets bruts) |
+| `exo02_ftp_command_test` | Test de commande FTP (PWD) |
+| `exo03_ftp_fuzzer` | Fuzzer FTP - envoi de MKD/CWD/STOR avec payloads croissants |
+| `exo04_file_fuzzer` | Fuzzer de format de fichier avec détection de crash (Windows uniquement) |
+
+### Chapitre 5 - Traitement d'images (PIL)
+
+| Répertoire | Description |
+|---|---|
+| `script01_image_info` | Affichage des informations d'une image |
+| `script02_convert_jpeg` | Conversion de fichiers en JPEG |
+| `script03_thumbnail` | Création de miniatures 128x128 |
+| `script04_identify_images` | Identification d'images (format, taille, mode) |
+| `script05_captcha_gen` | Génération de captcha |
+
+> Utilise la crate `image` (équivalent de PIL/Pillow).
+
 ### Chapitre 6 - Forensic
 
 #### Cryptographie

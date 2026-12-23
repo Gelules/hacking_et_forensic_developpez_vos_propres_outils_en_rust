@@ -1,0 +1,10 @@
+[package]
+name = "script05_captcha_gen"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+image = "0.25"
+imageproc = "0.25"
+ab_glyph = "0.2"
+rand = "0.8"
