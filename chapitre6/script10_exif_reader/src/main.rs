@@ -45,12 +45,14 @@ fn main() -> ExitCode {
 
 // La crate exif affiche « é » en « \xc3\xa9 ».
 fn show(field: &Field, exif: &Exif) -> String {
-    let accented = match &field.value {
-        Value::Ascii(texts) => String::from_utf8(texts.join(&b", "[..])).ok(),
-        _ => None,
-    };
-    match accented.filter(|text| !text.is_ascii()) {
-        Some(text) => format!("{text:?}"),
-        None => field.display_value().with_unit(exif).to_string(),
+    match &field.value {
+        Value::Ascii(texts) if !texts.concat().is_ascii() => {
+            let texts = texts.iter().map(|text| match std::str::from_utf8(text) {
+                Ok(text) => format!("{text:?}"),
+                Err(_) => Value::Ascii(vec![text.clone()]).display_as(field.tag).to_string(),
+            });
+            texts.collect::<Vec<_>>().join(", ")
+        }
+        _ => field.display_value().with_unit(exif).to_string(),
     }
 }

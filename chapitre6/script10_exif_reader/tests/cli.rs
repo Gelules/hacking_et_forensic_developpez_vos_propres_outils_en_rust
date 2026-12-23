@@ -66,12 +66,14 @@ fn lit_les_champs_autour_d_un_champ_abime() {
 
 #[test]
 fn affiche_les_accents_sans_rien_perdre() {
-    // Artist en UTF-8 avec une séquence de terminal, Copyright en latin-1.
-    let texts = b"H\xc3\xa9l\xc3\xa8ne\x1b[2J\0\xa9 ENI\0";
-    let photo = tiff(texts, &[&[(0x13b, ASCII, 13, 8), (0x8298, ASCII, 6, 21)]]);
+    // Artist : deux textes en UTF-8, dont une séquence de terminal. Copyright : du latin-1, puis de l'UTF-8.
+    let texts = b"2009:08:07 06:05:04\0H\xc3\xa9l\xc3\xa8ne\x1b[2J\0Luc\0\xa9 ENI\0\xc3\x89ditions\0";
+    let photo = tiff(texts, &[&[(0x132, ASCII, 20, 8), (0x13b, ASCII, 17, 28), (0x8298, ASCII, 16, 45)]]);
     check(
         &run("accents", &photo),
-        "Artist: \"Hélène\\u{1b}[2J\"\nCopyright: \"\\xa9 ENI\"\n",
+        "DateTime: 2009-08-07 06:05:04\n\
+         Artist: \"Hélène\\u{1b}[2J\", \"Luc\"\n\
+         Copyright: \"\\xa9 ENI\", \"Éditions\"\n",
         "",
         0,
     );
