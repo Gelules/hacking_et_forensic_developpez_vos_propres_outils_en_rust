@@ -64,7 +64,6 @@ mod tests {
     use std::net::TcpListener;
     use std::os::unix::fs::symlink;
     use std::path::PathBuf;
-    use std::process::Command;
     use std::sync::{Arc, Mutex};
     use std::thread;
 
@@ -153,13 +152,11 @@ mod tests {
         fs::write(dir.join("a.txt"), "bonjour").unwrap();
         let lien_casse = scan_dir(&dir, &adresse);
         fs::remove_file(dir.join("casse")).unwrap();
-        // Un écrivain attend au bout du tube : si l'outil le lisait, il y aurait une demande de trop.
-        let tube = dir.join("tube");
-        assert!(Command::new("mkfifo").arg(&tube).status().unwrap().success());
-        thread::spawn(move || fs::write(tube, "x"));
-        let tube_nomme = scan_dir(&dir, &adresse);
+        // Lu comme un fichier, /dev/null serait vide : il y aurait une demande de trop.
+        symlink("/dev/null", dir.join("peripherique")).unwrap();
+        let peripherique = scan_dir(&dir, &adresse);
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(*demandes.lock().unwrap(), [format!("{MD5_BONJOUR}\r\n"), format!("{MD5_BONJOUR}\r\n")]);
-        assert_eq!([lien_casse, tube_nomme, scan_dir(&dir, &adresse)], [false; 3], "lien cassé, tube, dossier absent");
+        assert_eq!([lien_casse, peripherique, scan_dir(&dir, &adresse)], [false; 3], "lien cassé, périphérique, dossier absent");
     }
 }

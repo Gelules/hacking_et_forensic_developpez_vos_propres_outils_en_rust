@@ -4,7 +4,6 @@ use std::fs;
 use std::os::unix::{ffi::OsStrExt, fs::symlink};
 use std::path::Path;
 use std::process::Command;
-use std::thread;
 
 // « rendez vous ce soir » en ROT13
 const SECRET: &[u8] = b"eraqrm ibhf pr fbve\n";
@@ -80,13 +79,11 @@ fn ce_qui_n_a_pas_ete_lu_est_signale() {
     let (lignes, erreurs, succes) = scanne("illisible", DICTIONNAIRE, ".".as_ref(), |d| {
         fs::write(d.join("a.txt"), SECRET).unwrap();
         symlink("absent", d.join("casse.txt")).unwrap();
-        // Un écrivain attend au bout du tube : un outil qui le lirait y trouverait le secret.
-        let tube = d.join("tube.txt");
-        assert!(Command::new("mkfifo").arg(&tube).status().unwrap().success());
-        thread::spawn(move || fs::write(tube, SECRET));
+        // Lu comme un fichier, /dev/null serait vide et ne serait pas signalé.
+        symlink("/dev/null", d.join("nul.txt")).unwrap();
     });
     assert_eq!(lignes, ["./a.txt peut contenir un cryptage ROT-13."]);
-    assert!(erreurs.contains("casse.txt") && erreurs.contains("tube.txt") && !succes, "{erreurs}");
+    assert!(erreurs.contains("casse.txt") && erreurs.contains("nul.txt") && !succes, "{erreurs}");
 
     let (_, erreurs, succes) = scanne("dossier_absent", DICTIONNAIRE, "absent".as_ref(), |_| ());
     assert!(erreurs.contains("absent") && !succes, "{erreurs}");
