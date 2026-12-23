@@ -1,7 +1,8 @@
 use std::io::{Read, Write};
 use std::net::UdpSocket;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 struct Tool(Child);
 
@@ -34,6 +35,11 @@ fn envoie_la_saisie_au_port_demande_et_affiche_les_reponses() {
     // Un datagramme vide termine la boucle de réception, comme dans le livre (page 9).
     for reply in [&long[..], b"suite", b""] {
         server.send_to(reply, client).unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tool.0.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "l'outil attend encore");
+        thread::sleep(Duration::from_millis(20));
     }
     let mut output = Vec::new();
     tool.0.stdout.take().unwrap().read_to_end(&mut output).unwrap();
