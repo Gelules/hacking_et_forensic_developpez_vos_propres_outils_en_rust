@@ -425,12 +425,11 @@ fn point_d_arret_materiel_en_ecriture_et_en_acces() {
 #[test]
 fn point_d_arret_memoire() {
     let cible = Cible::lance("boucle");
-    // À cheval sur deux pages, sans commencer au début de la première
-    let points = format!("mem {:#x} 200", cible.gardee + 4000);
-    let arrets = [2, 4098].map(|octet| {
-        let acces = cible.gardee + octet;
-        format!("  -> Page de garde : accès à 0x{acces:016x}")
-    });
+    // À cheval sur deux pages, sans commencer au début de la première ; celle de printf doit rester exécutable
+    let zone = format!("mem {:#x} 200", cible.gardee + 4000);
+    let points = format!("{zone} mem msvcrt.dll!printf 1");
+    let arrets = [cible.gardee + 2, cible.gardee + 4098, cible.printf]
+        .map(|acces| format!("  -> Page de garde : accès à 0x{acces:016x}"));
     let (sortie, erreurs, code) = cible.attache_et_finit(&points);
     assert_eq!(code, 0, "{sortie}{erreurs}");
     for arret in arrets {
