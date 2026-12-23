@@ -1,6 +1,6 @@
 // Port of chap5_script3.py - Create JPEG thumbnails (128x128 at most)
 
-use image::{ImageError, ImageFormat, ImageReader, ImageResult};
+use image::{imageops::FilterType, ImageError, ImageFormat, ImageReader, ImageResult};
 use std::io::{BufReader, Cursor, ErrorKind};
 use std::path::Path;
 use std::process::ExitCode;
@@ -38,7 +38,8 @@ fn create_thumbnail(infile: &Path, outfile: &Path) -> ImageResult<()> {
         return Err(ImageError::IoError(ErrorKind::UnexpectedEof.into()));
     }
     if img.width() > 128 || img.height() > 128 {
-        img = img.thumbnail(128, 128);
+        // thumbnail() éclaircit de 128 les images à virgule flottante.
+        img = img.resize(128, 128, FilterType::Triangle);
     }
     // save() perd l'erreur d'un disque plein : encoder en mémoire, puis écrire.
     let mut jpeg = Cursor::new(Vec::new());

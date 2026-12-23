@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use image::{ImageFormat, RgbImage};
+use image::{DynamicImage, ImageFormat, Rgb, Rgb32FImage, RgbImage};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Cursor;
@@ -28,7 +28,7 @@ fn reduit_sans_agrandir_ni_deformer() {
     let dir = workdir("tailles");
     let cases = [
         (&b"paysage_\xe9t\xe9.png"[..], (400, 300), (128, 96)),
-        (b"sans_extension", (200, 800), (32, 128)),
+        (b"sans_extension", (100, 800), (16, 128)),
         (b"petite.gif", (60, 40), (60, 40)),
     ]
     .map(|(name, size, expected)| (OsStr::from_bytes(name), size, expected));
@@ -43,6 +43,27 @@ fn reduit_sans_agrandir_ni_deformer() {
         let thumb = image::load_from_memory_with_format(&jpeg, ImageFormat::Jpeg).unwrap();
         assert_eq!((thumb.width(), thumb.height()), expected);
     }
+
+    // Une vignette serait sa propre sortie : elle reste intacte.
+    fs::write(dir.join("deja.thumbnail"), "original").unwrap();
+    let out = thumbnail(&dir, &[OsStr::new("deja.thumbnail")]);
+    assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert_eq!(fs::read(dir.join("deja.thumbnail")).unwrap(), b"original");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn garde_les_couleurs_d_une_image_a_virgule_flottante() {
+    let dir = workdir("flottante");
+    let img = DynamicImage::from(Rgb32FImage::from_pixel(200, 200, Rgb([0.4, 0.2, 0.1])));
+    img.save_with_format(dir.join("photo.tiff"), ImageFormat::Tiff).unwrap();
+
+    let out = thumbnail(&dir, &[OsStr::new("photo.tiff")]);
+    assert!(out.status.success(), "{out:?}");
+    let jpeg = fs::read(dir.join("photo.thumbnail")).unwrap();
+    let thumb = image::load_from_memory_with_format(&jpeg, ImageFormat::Jpeg).unwrap().to_rgb8();
+    let color = thumb.get_pixel(64, 64).0;
+    assert!(color.iter().zip([102, 51, 26]).all(|(c, expected)| c.abs_diff(expected) < 5), "{color:?}");
     fs::remove_dir_all(dir).unwrap();
 }
 
