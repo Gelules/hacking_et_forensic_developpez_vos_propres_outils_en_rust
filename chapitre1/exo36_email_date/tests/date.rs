@@ -30,22 +30,34 @@ fn date_is_shown_in_local_time() {
         b"Date: Tue, 13 Dec 2011 22:02:05 -0500\n\n",
         "Wednesday 14 December 2011 à 04:02",
     );
+    assert_date(
+        b"Date: Tue, 13 Dec 2011 22:02:05 UTC\n\n",
+        "Tuesday 13 December 2011 à 23:02",
+    );
 }
 
 #[test]
-fn latin1_body_does_not_hide_the_date() {
+fn unreadable_body_does_not_hide_the_date() {
     assert_date(
-        b"Date: Tue, 13 Dec 2011 22:02:05 +0100\n\nD\xe9j\xe0\n",
+        b"Date: Tue, 13 Dec 2011 22:02:05 +0100\nContent-Type: multipart/mixed; boundary=B\n\n--B\n D\xe9j\xe0\n",
         "Tuesday 13 December 2011 à 22:02",
     );
 }
 
 #[test]
-fn wrong_weekday_is_ignored() {
+fn wrong_weekday_and_trailing_space_are_ignored() {
     assert_date(
-        b"Date: Sun, 13 Dec 2011 22:02:05 +0100\n\n",
+        b"Date: Sun, 13 Dec 2011 22:02:05 +0100 \n\n",
         "Tuesday 13 December 2011 à 22:02",
     );
+}
+
+#[test]
+fn missing_date_is_a_failure() {
+    for mail in [&b"Subject: x\n\n"[..], b" espace en tete\n"] {
+        let out = date_of(mail);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+    }
 }
 
 #[test]
