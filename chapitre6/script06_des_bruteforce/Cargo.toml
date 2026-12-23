@@ -1,0 +1,9 @@
+[package]
+name = "script06_des_bruteforce"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+des = "0.8"
+base64 = "0.22"
+cipher = "0.4"

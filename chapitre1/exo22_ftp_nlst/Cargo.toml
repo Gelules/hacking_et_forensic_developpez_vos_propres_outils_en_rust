@@ -1,0 +1,7 @@
+[package]
+name = "exo22_ftp_nlst"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+suppaftp = "6"

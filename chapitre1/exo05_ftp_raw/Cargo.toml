@@ -1,0 +1,7 @@
+[package]
+name = "exo05_ftp_raw"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+

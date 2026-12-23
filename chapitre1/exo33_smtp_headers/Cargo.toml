@@ -1,0 +1,7 @@
+[package]
+name = "exo33_smtp_headers"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lettre = "0.11"

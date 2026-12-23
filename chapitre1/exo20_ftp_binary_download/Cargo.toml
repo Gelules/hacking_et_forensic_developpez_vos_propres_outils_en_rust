@@ -1,0 +1,7 @@
+[package]
+name = "exo20_ftp_binary_download"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+suppaftp = "6"

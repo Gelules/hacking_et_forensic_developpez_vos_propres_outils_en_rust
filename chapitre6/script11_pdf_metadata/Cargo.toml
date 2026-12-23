@@ -1,0 +1,8 @@
+[package]
+name = "script11_pdf_metadata"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lopdf = "0.34"
+walkdir = "2"

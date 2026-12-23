@@ -1,0 +1,7 @@
+[package]
+name = "exo19_ftp_ascii_download"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+suppaftp = "6"

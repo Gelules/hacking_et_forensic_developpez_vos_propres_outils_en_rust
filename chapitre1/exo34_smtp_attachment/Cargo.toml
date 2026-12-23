@@ -1,0 +1,7 @@
+[package]
+name = "exo34_smtp_attachment"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lettre = "0.11"

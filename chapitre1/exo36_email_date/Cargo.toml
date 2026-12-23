@@ -1,0 +1,8 @@
+[package]
+name = "exo36_email_date"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mailparse = "0.15"
+chrono = "0.4"

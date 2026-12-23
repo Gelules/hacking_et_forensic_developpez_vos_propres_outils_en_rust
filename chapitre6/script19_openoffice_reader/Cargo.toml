@@ -1,0 +1,8 @@
+[package]
+name = "script19_openoffice_reader"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+zip = "2"
+regex = "1"

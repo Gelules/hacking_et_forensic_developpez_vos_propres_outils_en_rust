@@ -1,0 +1,7 @@
+[package]
+name = "exo13_dns_tcp_only"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+

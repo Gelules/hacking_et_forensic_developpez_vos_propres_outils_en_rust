@@ -1,0 +1,7 @@
+[package]
+name = "exo24_ftp_recursive_download"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+suppaftp = "6"

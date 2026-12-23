@@ -1,0 +1,7 @@
+[package]
+name = "exo47_postgres_transaction"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+postgres = "0.19"
