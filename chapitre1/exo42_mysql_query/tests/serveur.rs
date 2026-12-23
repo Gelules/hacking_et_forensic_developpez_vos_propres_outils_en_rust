@@ -40,3 +40,13 @@ fn null_et_octets_quelconques_affiches() {
     assert!(sortie.status.success(), "{sortie:?}");
     assert_eq!(String::from_utf8_lossy(&sortie.stdout), "1 'FaSm'\n2 NULL\n3 0xE974E9\n");
 }
+
+#[test]
+#[ignore = "exige un serveur, voir MYSQL_URL en tête de fichier"]
+fn toutes_les_colonnes_affichees() {
+    let sortie = exo42(
+        "exo42_colonnes",
+        "CREATE TABLE USER(id int, pseudo text, mail text); INSERT INTO USER VALUES (1, 'FaSm', 'a@b.test')",
+    );
+    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "1 'FaSm' 'a@b.test'\n", "{sortie:?}");
+}
