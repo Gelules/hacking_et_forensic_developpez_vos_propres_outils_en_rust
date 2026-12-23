@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().collect();
     let [_, cafile, host] = args.as_slice() else {
         eprintln!("Usage: {} <fichier_autorité.pem> <hôte[:port]>", args[0].display());
-        eprintln!("Contrairement à l'exemple du livre, les noms alternatifs du certificat priment sur son CN.");
+        eprintln!("Contrairement à l'exemple du livre, l'hôte est cherché dans les noms alternatifs du certificat ; OpenSSL 4 ignore son CN.");
         std::process::exit(1);
     };
     let host = host.to_str().ok_or("L'hôte n'est pas en UTF-8")?;
