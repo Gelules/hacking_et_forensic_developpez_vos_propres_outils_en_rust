@@ -48,19 +48,19 @@ fn stop(last: &str, error: io::Error) -> ! {
     std::process::exit(0);
 }
 
+/// « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+fn address(host: &str) -> String {
+    let port = if host.matches(':').count() == 1 || host.contains("]:") { "" } else { ":21" };
+    format!("{host}{port}")
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!("Usage: {} <serveur_ftp[:port]>", args[0]);
         std::process::exit(1);
     }
-    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
-    let host = &args[1];
-    let address = if host.matches(':').count() == 1 || host.contains("]:") {
-        host.clone()
-    } else {
-        format!("{host}:21")
-    };
+    let address = address(&args[1]);
     let mut last = String::new();
     for cmd in ["MKD", "CWD", "STOR"] {
         for size in (20..=2000).step_by(20) {
@@ -78,4 +78,10 @@ fn main() {
     // Le serveur a pu tomber après avoir répondu à la toute dernière charge.
     send_command(&address, "QUIT").unwrap_or_else(|e| stop(&last, e));
     println!("Fuzzing terminé, pas de crash détecté");
+}
+
+#[test]
+fn port_21_is_the_default() {
+    let addresses = ["hote", "hote:2121", "::1", "[::1]:2121"].map(address);
+    assert_eq!(addresses, ["hote:21", "hote:2121", "::1:21", "[::1]:2121"]);
 }

@@ -5,15 +5,14 @@ use std::path::Path;
 use suppaftp::types::FileType;
 use suppaftp::{FtpStream, Mode};
 
+/// « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+fn address(host: &str) -> String {
+    let port = if host.matches(':').count() == 1 || host.contains("]:") { "" } else { ":21" };
+    format!("{host}{port}")
+}
+
 fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
-    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
-    let host = &args[1];
-    let address = if host.matches(':').count() == 1 || host.contains("]:") {
-        host.clone()
-    } else {
-        format!("{host}:21")
-    };
-    let mut ftp = FtpStream::connect(address)?;
+    let mut ftp = FtpStream::connect(address(&args[1]))?;
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
@@ -40,4 +39,10 @@ fn main() {
         eprintln!("Erreur: {e}");
         std::process::exit(1);
     }
+}
+
+#[test]
+fn port_21_is_the_default() {
+    let addresses = ["hote", "hote:2121", "::1", "[::1]:2121"].map(address);
+    assert_eq!(addresses, ["hote:21", "hote:2121", "::1:21", "[::1]:2121"]);
 }

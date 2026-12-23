@@ -93,14 +93,14 @@ fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<(), B
     Ok(())
 }
 
+/// « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+fn address(host: &str) -> String {
+    let port = if host.matches(':').count() == 1 || host.contains("]:") { "" } else { ":21" };
+    format!("{host}{port}")
+}
+
 fn run(server: &str, dir: &str) -> Result<(), Box<dyn Error>> {
-    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
-    let address = if server.matches(':').count() == 1 || server.contains("]:") {
-        server.to_string()
-    } else {
-        format!("{server}:21")
-    };
-    let mut ftp = FtpStream::connect(address)?;
+    let mut ftp = FtpStream::connect(address(server))?;
     if ftp.get_ref().peer_addr()?.is_ipv6() {
         ftp.set_mode(Mode::ExtendedPassive);
     }
@@ -125,4 +125,10 @@ fn main() {
         eprintln!("Erreur: {e}");
         std::process::exit(1);
     }
+}
+
+#[test]
+fn port_21_is_the_default() {
+    let addresses = ["hote", "hote:2121", "::1", "[::1]:2121"].map(address);
+    assert_eq!(addresses, ["hote:21", "hote:2121", "::1:21", "[::1]:2121"]);
 }

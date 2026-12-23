@@ -51,6 +51,12 @@ fn stop(last: &str, error: io::Error) -> ! {
     std::process::exit(0);
 }
 
+/// « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
+fn address(host: &str) -> String {
+    let port = if host.matches(':').count() == 1 || host.contains("]:") { "" } else { ":21" };
+    format!("{host}{port}")
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -58,13 +64,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
-    let host = &args[1];
-    let address = if host.matches(':').count() == 1 || host.contains("]:") {
-        host.clone()
-    } else {
-        format!("{host}:21")
-    };
+    let address = address(&args[1]);
     let user = args.get(2).map_or("ftp", String::as_str);
     let pass = args.get(3).map_or("ftp", String::as_str);
 
@@ -93,4 +93,10 @@ fn main() {
     }
 
     println!("Fuzzing complete.");
+}
+
+#[test]
+fn port_21_is_the_default() {
+    let addresses = ["hote", "hote:2121", "::1", "[::1]:2121"].map(address);
+    assert_eq!(addresses, ["hote:21", "hote:2121", "::1:21", "[::1]:2121"]);
 }
