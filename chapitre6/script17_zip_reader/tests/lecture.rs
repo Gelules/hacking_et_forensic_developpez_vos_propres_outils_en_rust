@@ -51,6 +51,17 @@ fn contenus_rendus_en_entier() {
 }
 
 #[test]
+fn grosse_entree_tenue_une_seule_fois_en_memoire() {
+    let fichier = Path::new(env!("CARGO_TARGET_TMPDIR")).join("grosse.zip");
+    fs::write(&fichier, archive(&[("grosse.bin", &vec![0; 30 << 20], "")], b"", b"")).unwrap();
+    // 52 Mio pour tout le processus : de quoi tenir 30 Mio, pas deux fois.
+    let limite = [r#"ulimit -v 53248; exec "$0" "$1""#, env!("CARGO_BIN_EXE_script17_zip_reader")];
+    let sortie = Command::new("sh").arg("-c").args(limite).arg(&fichier).output().unwrap();
+    fs::remove_file(&fichier).unwrap();
+    assert!(sortie.status.success(), "{}", String::from_utf8_lossy(&sortie.stderr));
+}
+
+#[test]
 fn nom_utf8_sans_indicateur() {
     // La forme qu'écrit Python 2 : la crate ne pose pas l'indicateur UTF-8 sur un nom ASCII.
     let sortie = lit(b"python2.zip", &archive(&[("ABCDE.txt", b"x", "")], b"ABCDE", "été".as_bytes()));

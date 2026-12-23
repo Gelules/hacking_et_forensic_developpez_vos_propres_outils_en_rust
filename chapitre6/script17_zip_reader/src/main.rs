@@ -22,7 +22,10 @@ fn main() {
         }
         println!("le fichier {name} contient {} octets.", content.len());
         if !content.is_empty() {
-            io::stdout().write_all(&[b"Contenu: ", &content[..], b"\n"].concat()).unwrap();
+            // Sans concat(), qui doublerait la mémoire prise par une grosse entrée.
+            print!("Contenu: ");
+            io::stdout().write_all(&content).unwrap();
+            println!();
         }
     }
     if incomplet { std::process::exit(1); }
