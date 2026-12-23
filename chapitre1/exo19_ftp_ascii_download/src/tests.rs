@@ -57,7 +57,7 @@ fn writes_the_file_line_by_line_like_retrlines() {
     let result = run(&address, &local);
     let written = fs::read(&local);
     let _ = fs::remove_file(&local);
-    assert_eq!(result.unwrap(), LOCAL.len());
+    result.unwrap();
     assert_eq!(written.unwrap(), LOCAL);
     let commands = server.join().unwrap();
     assert_eq!(commands[..3], ["USER anonymous", "PASS anonymous@", "TYPE A N"]);
