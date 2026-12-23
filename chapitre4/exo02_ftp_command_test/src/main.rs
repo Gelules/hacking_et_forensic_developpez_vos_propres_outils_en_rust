@@ -2,41 +2,62 @@
 // Connects, authenticates, sends PWD command, and disconnects
 
 use std::env;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
 
-fn recv_line(reader: &mut BufReader<&TcpStream>) -> String {
-    let mut line = String::new();
-    reader.read_line(&mut line).unwrap_or(0);
-    print!("{line}");
-    line
+/// Affiche une réponse entière, en octets : « 220-… » se termine par « 220 … » (RFC 959, 4.2).
+fn show_reply(stream: &mut BufReader<TcpStream>) -> io::Result<()> {
+    let mut reply = Vec::new();
+    loop {
+        let start = reply.len();
+        stream.read_until(b'\n', &mut reply)?;
+        let line = &reply[start..];
+        io::stdout().write_all(line)?;
+        if !line.ends_with(b"\n") {
+            return Err(io::Error::new(ErrorKind::UnexpectedEof, "connexion fermée par le serveur"));
+        }
+        if line.get(..3) == reply.get(..3) && line.get(3) != Some(&b'-') {
+            break;
+        }
+    }
+    if !matches!(reply[0], b'2' | b'3') {
+        return Err(io::Error::other(format!("refus du serveur, {}", String::from_utf8_lossy(&reply).trim_end())));
+    }
+    Ok(())
 }
 
-fn send_cmd(stream: &mut TcpStream, reader: &mut BufReader<&TcpStream>, cmd: &str) -> String {
-    writeln!(stream, "{cmd}\r").unwrap();
-    recv_line(reader)
+fn run(address: &str, user: &str, pass: &str) -> io::Result<()> {
+    let mut stream = BufReader::new(TcpStream::connect(address)?);
+    show_reply(&mut stream)?;
+    for command in [&format!("USER {user}"), &format!("PASS {pass}"), "PWD"] {
+        stream.get_mut().write_all(format!("{command}\r\n").as_bytes())?;
+        show_reply(&mut stream)?;
+    }
+    // Le livre n'attend pas de réponse à QUIT : son absence n'est pas un échec.
+    let _ = stream.get_mut().write_all(b"QUIT\r\n");
+    let _ = show_reply(&mut stream);
+    Ok(())
 }
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 4 {
-        eprintln!("Usage: exo02_ftp_command_test <host> <user> <pass>");
+        eprintln!("Usage: exo02_ftp_command_test <host[:port]> <user> <pass>");
         std::process::exit(1);
     }
 
+    // « hôte » ou « hôte:port » ; une adresse IPv6 nue contient plusieurs « : ».
     let host = &args[1];
-    let user = &args[2];
-    let pass = &args[3];
+    let address = if host.matches(':').count() == 1 || host.contains("]:") {
+        host.clone()
+    } else {
+        format!("{host}:21")
+    };
 
-    let mut stream = TcpStream::connect(format!("{host}:21")).expect("Connection failed");
-    let reader_stream = stream.try_clone().unwrap();
-    let mut reader = BufReader::new(&reader_stream);
-
-    recv_line(&mut reader);
-    send_cmd(&mut stream, &mut reader, &format!("USER {user}"));
-    send_cmd(&mut stream, &mut reader, &format!("PASS {pass}"));
-    send_cmd(&mut stream, &mut reader, "PWD");
-    send_cmd(&mut stream, &mut reader, "QUIT");
+    if let Err(e) = run(&address, &args[2], &args[3]) {
+        eprintln!("Erreur: {e}");
+        std::process::exit(1);
+    }
 
     println!("FTP command test complete.");
 }
