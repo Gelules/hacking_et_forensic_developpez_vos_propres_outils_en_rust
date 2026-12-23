@@ -44,8 +44,11 @@ fn transmet_les_octets_dans_les_deux_sens_jusqu_au_mot_fin() {
     tool.0.stdin.as_mut().unwrap().write_all(b"caf\xe9\n").unwrap();
     expect(&mut client, b"caf\xe9\n");
 
-    client.write_all(b"\xe9t\xe9\n").unwrap();
-    expect(&mut screen, b"Client: \xe9t\xe9\n");
+    let long = [b'\xe9'; 1100];
+    client.write_all(&long).unwrap();
+    expect(&mut screen, &[b"Client: ", &long[..]].concat());
+    client.write_all(b" sans fin\n").unwrap();
+    expect(&mut screen, b" sans fin\n");
     client.write_all(b"sans retour").unwrap();
     expect(&mut screen, b"Client: sans retour");
 
