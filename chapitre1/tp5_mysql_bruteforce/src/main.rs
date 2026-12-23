@@ -29,6 +29,12 @@ fn main() {
         // mysql n'accepte qu'un mot de passe en UTF-8 : un mot qui ne l'est pas est lu comme du Latin-1
         let password = std::str::from_utf8(word)
             .map_or_else(|_| word.iter().map(|&b| b as char).collect(), String::from);
+        // au-delà de 213 octets, il déborde du bloc RSA de caching_sha2_password (MySQL 8) et mysql panique
+        if password.len() > 213 {
+            eprintln!("essai {i}: trop long, ignoré: {password}");
+            writeln!(report, "Trop long, ignoré: {password}").unwrap();
+            continue;
+        }
         match Conn::new(server.clone().pass(Some(&password))) {
             Ok(_) => {
                 println!("[+] Mot de passe trouvé: {password}");

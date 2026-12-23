@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 const SEL: &[u8] = b"abcdefghijklmnopqrst";
 
 fn envoie(flux: &mut TcpStream, numero: u8, corps: &[u8]) {
-    flux.write_all(&[&[corps.len() as u8, 0, 0, numero], corps].concat()).unwrap();
+    flux.write_all(&[&[corps.len() as u8, (corps.len() >> 8) as u8, 0, numero], corps].concat()).unwrap();
 }
 
 fn recois(flux: &mut TcpStream) -> Vec<u8> {
@@ -21,6 +21,14 @@ fn recois(flux: &mut TcpStream) -> Vec<u8> {
     corps
 }
 
+/// Accueille le client comme un serveur dont le compte root utilise cette `methode`, et rend sa réponse.
+fn accueille(flux: &mut TcpStream, methode: &[u8]) -> Vec<u8> {
+    let accueil: [&[u8]; 8] =
+        [b"\x0a5.7.0\0\x01\0\0\0", &SEL[..8], b"\0\x09\x82\x21\x02\0\x48\0\x15", &[0; 10], &SEL[8..], b"\0", methode, b"\0"];
+    envoie(flux, 0, &accueil.concat());
+    recois(flux)
+}
+
 /// Refuse les connexions jusqu'à celle qui donne le bon mot de passe, et rend leur nombre.
 fn faux_serveur(bon: &'static str) -> (u16, JoinHandle<usize>) {
     let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -28,12 +36,7 @@ fn faux_serveur(bon: &'static str) -> (u16, JoinHandle<usize>) {
     let fil = thread::spawn(move || {
         for essai in 1.. {
             let mut flux = ecoute.accept().unwrap().0;
-            let accueil: [&[u8]; 6] = [
-                b"\x0a5.7.0\0\x01\0\0\0", &SEL[..8], b"\0\x09\x82\x21\x02\0\x48\0\x15", &[0; 10], &SEL[8..],
-                b"\0mysql_native_password\0",
-            ];
-            envoie(&mut flux, 0, &accueil.concat());
-            let reponse = recois(&mut flux);
+            let reponse = accueille(&mut flux, b"mysql_native_password");
             // 32 octets fixes, « root\0 » et une longueur précèdent l'empreinte
             if let Some(suite) = reponse[38..].strip_prefix(&scramble_native(SEL, bon.as_bytes()).unwrap()) {
                 envoie(&mut flux, 2, b"\0\0\0\x02\0\0\0");
@@ -125,4 +128,30 @@ fn panne_distinguee_d_un_refus() {
     assert!(!panne.status.success(), "{panne:?}");
     assert!(panne.stdout.is_empty() && !panne.stderr.is_empty(), "{panne:?}");
     assert!(rapport.contains("Arrêt") && !rapport.contains("non trouvé"), "{rapport}");
+}
+
+#[test]
+fn mot_trop_long_pour_mysql8() {
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let serveur = thread::spawn(move || {
+        // refuse le premier mot reçu, accepte le deuxième
+        for verdict in [&b"\xff\x15\x04#28000refus"[..], b"\0\0\0\x02\0\0\0"] {
+            let mut flux = ecoute.accept().unwrap().0;
+            accueille(&mut flux, b"caching_sha2_password");
+            envoie(&mut flux, 2, b"\x01\x04"); // demande le mot chiffré
+            recois(&mut flux);
+            // clé de 2048 bits, comme celle que MySQL 8 se crée ; seule sa taille compte ici
+            let cle = ["\x01-----BEGIN RSA PUBLIC KEY-----MIIBCgKCAQEA", &"/".repeat(340), "/wIDAQAB-----END RSA PUBLIC KEY-----"];
+            envoie(&mut flux, 4, cle.concat().as_bytes());
+            recois(&mut flux);
+            envoie(&mut flux, 6, verdict);
+        }
+    });
+    let [juste, long] = [213, 214].map(|n| "x".repeat(n));
+    let (sortie, rapport) = tp5(&format!("127.0.0.1:{port}"), format!("{juste}\n{long}\npython\n").as_bytes());
+    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "[+] Mot de passe trouvé: python\n", "{sortie:?}");
+    assert!(rapport.starts_with(&format!("Refusé: {juste} (")), "{rapport}");
+    assert!(rapport.contains(&format!("\nTrop long, ignoré: {long}\n")), "{rapport}");
+    serveur.join().unwrap();
 }
