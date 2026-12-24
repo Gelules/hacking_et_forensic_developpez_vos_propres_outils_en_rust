@@ -173,7 +173,7 @@ fn waits_for_the_end_of_a_session_before_the_next_payload() {
 #[test]
 fn reads_a_whole_latin1_banner_before_sending() {
     let react = |command: &str| if reaches(command, "STOR", 1000) { Close } else { healthy(command) };
-    let (address, commands) = serve(b"220-Serveur pr\xeat\r\n220-deux\r\n220-trois\r\n quatre\r\n220 cinq\r\n", react);
+    let (address, commands) = serve(b"220-Serveur pr\xeat\r\n220-deux\r\n2200 fichiers\r\n quatre\r\n220 cinq\r\n", react);
     let (_, stdout, _) = fuzz(&address);
     assert!(stdout.lines().last().unwrap().contains("STOR avec 1001 octets"), "{stdout}");
     assert!(stdout.contains(" 21 octets: 550 refuse"), "{stdout}");

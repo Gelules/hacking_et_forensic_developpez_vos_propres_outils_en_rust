@@ -19,7 +19,9 @@ fn recv_reply(stream: &mut BufReader<TcpStream>) -> io::Result<String> {
         if !line.ends_with(b"\n") {
             return Err(io::Error::new(ErrorKind::UnexpectedEof, "connexion fermée par le serveur"));
         }
-        if line.get(..3) == reply.get(..3) && line.get(3) != Some(&b'-') {
+        // Dans une réponse « 220-… », « 220 … » est la dernière ligne, pas « 2200 fichiers »
+        let last = |c: &u8| c.is_ascii_whitespace() || start == 0 && *c != b'-';
+        if line.get(..3) == reply.get(..3) && line.get(3).is_none_or(last) {
             return Ok(String::from_utf8_lossy(&reply).trim_end().to_string());
         }
     }

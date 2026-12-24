@@ -4,7 +4,7 @@ use std::process::{Command, Output, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-const BANNER: &[u8] = b"220-Serveur pr\xeat\r\n220-deux\r\n220-trois\r\n quatre\r\n220 cinq\r\n";
+const BANNER: &[u8] = b"220-Serveur pr\xeat\r\n220-deux\r\n220-trois\r\n2200 fichiers\r\n quatre\r\n220 cinq\r\n";
 
 /// Serveur d'une session : envoie `banner`, puis une réponse par read(). Rend son adresse et les commandes reçues.
 fn serve(banner: &'static [u8], replies: &'static [&'static str]) -> (String, JoinHandle<Vec<String>>) {
