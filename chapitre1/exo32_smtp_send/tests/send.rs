@@ -32,7 +32,7 @@ fn send(replies: &'static str, to: &str, message: &[u8]) -> (Output, String) {
 #[test]
 fn sends_stdin_to_each_recipient() {
     let replies = "220 test\r\n250 ok\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 fin\r\n";
-    let (out, received) = send(replies, "c@d.fr, e@f.fr", "Votre reçu est joint.\n.\nfin\n".as_bytes());
+    let (out, received) = send(replies, "c@d.fr\u{a0}, e@f.fr", "Votre reçu est joint.\n.\nfin\n".as_bytes());
     assert!(out.status.success(), "{out:?}");
     for line in [
         "RCPT TO:<c@d.fr>\r\nRCPT TO:<e@f.fr>\r\n",

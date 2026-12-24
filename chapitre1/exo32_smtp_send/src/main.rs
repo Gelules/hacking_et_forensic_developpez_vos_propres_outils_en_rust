@@ -12,7 +12,7 @@ fn main() {
     }
     let mut email = Message::builder().from(args[2].parse().expect("adresse <from> invalide"));
     for to in args[3].split(',') {
-        email = email.to(to.parse().expect("adresse <to> invalide"));
+        email = email.to(to.trim().parse().expect("adresse <to> invalide"));
     }
     println!("Entrez le message :");
     let mut body = Vec::new();
