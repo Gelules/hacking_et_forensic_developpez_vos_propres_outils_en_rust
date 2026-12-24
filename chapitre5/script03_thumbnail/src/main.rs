@@ -58,6 +58,8 @@ fn is_truncated(file: File) -> Result<bool, DecodeErrors> {
     Ok(match data.windows(2).find(|w| matches!(w, [0xFF, 1..=0xBF | 0xD8 | 0xD9])) {
         Some([_, 0xD9]) => false,
         Some([_, 0xD8]) => true,
+        // Une copie interrompue finit souvent par des zéros, que le décodeur prendrait pour la suite de l'image.
+        _ if data.ends_with(&[0; 16]) => true,
         _ => decoder.decode().is_err() && decoder.decoded_scanlines() != decoder.info().map(|i| i.height.into()),
     })
 }

@@ -87,6 +87,7 @@ fn refuse_un_jpeg_tronque() {
         ("coupe.jpeg", cut.to_vec()),
         ("coupe_puis_image.jpeg", [cut, &jpeg].concat()),
         ("coupe_puis_donnees.jpeg", [cut, b"\xff\x01\xff\xd9"].concat()),
+        ("coupe_puis_zeros.jpeg", [cut, &[0; 5000]].concat()),
         ("progressif_puis_image.jpeg", [&progressive[..], b"\xff\xd8\x00\x02\xff\xd9"].concat()),
         // Un octet abîmé, mais aucune ligne perdue.
         ("abime.jpeg", [&jpeg[..jpeg.len() - 3], b"\x55\xff\xd9"].concat()),

@@ -111,6 +111,7 @@ fn refuse_un_jpeg_tronque() {
         (cut.to_vec(), false),
         ([cut, &jpeg].concat(), false),
         ([cut, b"\xff\x01\xff\xd9"].concat(), false),
+        ([cut, &[0; 5000]].concat(), false),
         // Un octet abîmé, mais aucune ligne perdue.
         ([&jpeg[..jpeg.len() - 3], b"\x55\xff\xd9"].concat(), true),
         ([&jpeg[..jpeg.len() - 2], b"texte ajoute"].concat(), true),
