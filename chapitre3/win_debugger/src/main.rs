@@ -81,7 +81,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             return FALSE;
         }
         if let Err(e) = DebugBreakProcess(process) {
-            eprintln!("Détachement au prochain événement : {e}");
+            println!("Détachement au prochain événement : {e}");
         }
         if event == CTRL_CLOSE_EVENT {
             // Au retour de cette fonction, Windows tuerait le débogueur avant qu'il ait fini
@@ -532,7 +532,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             for &tid in &self.threads {
                 // Un thread en train de se terminer n'a plus de registres à modifier
                 if let Err(e) = self.write_debug_registers(tid) {
-                    eprintln!("Thread {tid} : registres de débogage inchangés : {e}");
+                    println!("Thread {tid} : registres de débogage inchangés : {e}");
                 }
             }
         }
