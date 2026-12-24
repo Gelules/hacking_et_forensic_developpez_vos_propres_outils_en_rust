@@ -114,6 +114,8 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO et répo
 | `exo01_icmp_send <hôte>` | Envoie un echo request ICMP en IPv4, sans attendre la réponse |
 | `exo02_covert_channel <interface> <ip source>` | Affiche le message qu'une machine cache dans l'identifiant IP de ses paquets ICMP, jusqu'au paquet de TTL supérieur à 230 |
 | `exo03_ip_spoof <interface> <ip usurpée> <ip cible> <port> <mac>` | Envoie un paquet TCP SYN avec une adresse source usurpée. `mac` est celle de la cible, ou celle du routeur si la cible est sur un autre réseau |
+| `exo04_rogue_ap_detect <interface> [timeout_sec]` | Envoie un DHCP Discover en broadcast et affiche chaque serveur DHCP qui répond (MAC + IP). Plus d'un serveur signale un point d'accès indésirable |
+| `exo05_ipv6_neighbor_spoof <iface> <dst_mac> <src_ipv6> <dst_ipv6> <fake_mac> [intervalle_sec]` | Envoie un Neighbor Advertisement IPv6 avec une fausse MAC, en boucle |
 
 > Nécessite les privilèges root/CAP_NET_RAW. Utilise la crate `pnet` (équivalent de Scapy). Sous Windows, `pnet` demande Npcap et son SDK (`Packet.lib`) pour compiler.
 
@@ -145,6 +147,8 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `exo02_ftp_command_test <hôte[:port]> <user> <pass>` | Fait de même et envoie la commande PWD |
 | `exo03_ftp_fuzzer <hôte[:port]> [user] [pass]` | Envoie MKD, CWD et STOR suivis de 10 à 2000 « A », par pas de 10, et annonce la dernière charge envoyée avant chaque plantage ; compte ftp/ftp par défaut |
 | `exo04_file_fuzzer -e <exécutable> -x <extension> [itérations]` | Altère un fichier pris au hasard dans `examples`, l'ouvre avec l'application, l'arrête au bout de 4 s et enregistre chaque plantage dans `crashes` (Windows uniquement, testé sous Wine) |
+| `exo05_http_fuzzer <hôte:port>` | Fuzzing HTTP en cinq blocs (verbes, en-têtes, POST, cookies, flood de cookies) inspirés du corrigé Sulley du livre |
+| `exo06_ftp_fuzzer <hôte:port> <user> <pass> [commandes...]` | Se connecte à un serveur FTP, s'identifie, puis fuzze STOR (par défaut) ou d'autres commandes avec des longueurs croissantes |
 
 ### Chapitre 5 - Traitement d'images (PIL)
 
@@ -178,6 +182,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `script09_mp3_metadata <fichier.mp3>` | Affiche l'artiste, l'album, le titre et l'année d'un MP3 (ID3v2, sinon ID3v1) |
 | `script10_exif_reader <image>` | Affiche les champs EXIF d'une image JPEG, TIFF, PNG ou WebP |
 | `script11_pdf_metadata [dossier]` | Cherche, parmi les fichiers dont le nom contient `.pdf` en minuscules, ceux de plus de 5 pages dont l'auteur contient « ENI », et signale ceux qu'il n'a pas pu lire |
+| `script20_photo_dates <dossier>` | Parcourt une arborescence et affiche la date de numérisation (EXIF) de chaque JPEG |
 
 #### Recherche et extraction
 | Outil et arguments | Description |
@@ -189,6 +194,14 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `script18_zip_bruteforce <archive.zip> <dictionnaire>` | Cherche dans un dictionnaire le mot de passe d'une archive ZIP. L'essai porte sur la première entrée chiffrée et non vide |
 | `script19_openoffice_reader [--xml] <document>...` | Extrait le texte, ou le XML brut, de documents OpenOffice et LibreOffice |
 
+#### Applications (p. 242-243)
+| Outil et arguments | Description |
+|---|---|
+| `exo01_shift_decrypt [texte]` | Décrypte un texte chiffré par décalage de deux lettres (par défaut, le texte de l'exercice du livre) |
+| `exo02_ocr_rare_letters <fichier>` | Affiche les caractères qui n'apparaissent qu'une seule fois dans un fichier texte (exercice `ocr.txt` de l'éditeur) |
+| `exo03_zip_chase <archive.zip> [index_depart]` | Suit les indices numériques d'un fichier à l'autre dans un zip et affiche les commentaires concaténés (exercice `channel.zip`) |
+| `exo04_geoip_sniffer <interface> <GeoLite2-Country.mmdb>` | Capture les paquets IP et affiche le code pays source et destination. Nécessite root et une base [GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) |
+
 #### Stéganographie
 | Outil et arguments | Description |
 |---|---|
@@ -197,12 +210,12 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 
 ## Scripts non portés
 
-- **Chapitre 1** : modes d'envoi en masse (« mail bombing ») du TP mailer, `mail.sh`, extraits FTP (delete, rmd, mkd, rename), expressions régulières, URLError et HTTPError, BeautifulSoup (cellules de tableau), corps HTML (`chap1_exo29b.py`), XML, RSS et `fetchmany()`
-- **Chapitre 2** : sessions interactives Scapy (construction de paquets, captures, traceroute, scans SYN, ACK, Xmas et IP, paquets malformés, IPv6), émetteur du canal caché, Rogue AP, usurpation IPv6 des voisins
-- **Chapitre 3** : scripts d'exemple du débogueur (`printf_random.py`, `buffer_overflow.py`, violations d'accès), snapshots, traqueur de fonctions dangereuses, hook SSL
-- **Chapitre 4** : fonction `fuzz()` de Scapy, Sulley, envoi de courriel du fuzzer de fichiers
+- **Chapitre 1** : mode d'envoi en masse (« mail bombing ») du TP mailer, `mail.sh`, extraits FTP (delete, rmd, mkd, rename), expressions régulières, BeautifulSoup (cellules de tableau), corps HTML (`chap1_exo29b.py`), XML, RSS et `fetchmany()`
+- **Chapitre 2** : sessions interactives Scapy (construction de paquets, captures, traceroute, scans SYN, ACK, Xmas et IP, empoisonnement ARP, ping TCP d'un réseau, paquets malformés, IPv6), émetteur du canal caché
+- **Chapitre 3** : scripts d'exemple du débogueur (`printf_random.py`, `buffer_overflow.py`, `boucle_printf.py`), snapshots, traqueur de fonctions dangereuses, hook SSL, serveur d'essai de l'exercice IP spoofing
+- **Chapitre 4** : fonction `fuzz()` de Scapy, primitives Sulley, envoi de courriel du fuzzer de fichiers
 - **Chapitre 5** : extraits PIL (découpe, rotation, filtres...), capture par webcam, lecture automatique de captcha
-- **Chapitre 6** : modification des étiquettes ID3, macros VBA, date de prise de vue des photos d'une arborescence, lecture de documents Word, `oxygen.png`, module Volatility, applications des pages 242 et 243
+- **Chapitre 6** : modification des étiquettes ID3, liste des trames ID3, macros VBA, lecture de documents Word, `oxygen.png`, module Volatility
 
 ## Compilation
 
