@@ -3,6 +3,7 @@ use std::net::TcpListener;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// Réponse à une commande ; sans réponse, le serveur s'arrête.
 type Reaction = Option<&'static str>;
@@ -56,12 +57,17 @@ fn fuzz(args: &[&str]) -> (Option<i32>, String, String) {
 #[test]
 fn va_jusqu_au_dernier_des_1217_cas() {
     let (adresse, commandes) = serveur(b"220 pret\r\n", sain);
+    let debut = Instant::now();
     let (code, stdout, stderr) = fuzz(&[&adresse, "ftp", "ftp", "1214"]);
     assert_eq!((code, stderr.as_str()), (Some(0), ""));
-    let mut attendues = Vec::new();
+    // 250 ms avant chacune des six sessions.
+    assert!(debut.elapsed() >= Duration::from_millis(1500));
+    // Le serveur doit répondre à une requête valide avant le premier cas et après le dernier.
+    let mut attendues = vec!["USER ftp\r\n".to_string()];
     for (fois, fin) in [(100, ""), (2, "\u{fffd}"), (10, "\u{fffd}"), (100, "\u{fffd}")] {
         attendues.extend(["USER ftp\r\n".into(), "PASS ftp\r\n".into(), format!("STOR {}{fin}\r\n", "AAAA".repeat(fois))]);
     }
+    attendues.push("USER ftp\r\n".into());
     assert_eq!(*commandes.lock().unwrap(), attendues);
     assert!(stdout.contains("cas 1217/1217, USER -> PASS -> STOR"), "{stdout}");
     assert!(stdout.contains("(401 octet(s)) : « 550 refuse »"), "{stdout}");
@@ -82,7 +88,7 @@ fn fuzze_user_puis_pass_puis_chaque_commande() {
         let (adresse, commandes) = serveur(b"220 pret\r\n", move |c| if c == fatal { None } else { sain(c) });
         let (code, stdout, stderr) = fuzz(&[&adresse, "ftp", "eni", premier, "MKD", "CWD"]);
         assert_eq!((code, stderr.as_str()), (Some(0), ""));
-        assert_eq!(*commandes.lock().unwrap(), attendues);
+        assert_eq!(commandes.lock().unwrap()[1..], attendues);
         assert!(stdout.contains(&format!("CRASH après le {chemin}")), "{stdout}");
     }
 }
@@ -92,12 +98,13 @@ fn session_refusee_est_une_erreur_et_pas_une_chute() {
     let mut connexions = 0;
     let (adresse, _commandes) = serveur(b"220 pret\r\n", move |commande| {
         connexions += (commande == "PASS s:cret\r\n") as u32;
-        if connexions == 2 { Some("530 Login incorrect") } else { sain(commande) }
+        if connexions == 2 { Some("530 Login \x1b[2Jincorrect") } else { sain(commande) }
     });
     let (code, stdout, stderr) = fuzz(&[&adresse, "eni", "s:cret", "1214"]);
     assert_eq!(code, Some(1));
     assert!(!stdout.contains("CRASH"), "{stdout}");
-    assert!(stderr.contains("530 Login incorrect") && stderr.contains("cas 1214/1217"), "{stderr}");
+    // Le terminal ne reçoit pas l'ordre de s'effacer.
+    assert!(stderr.contains(r"« 530 Login \x1b[2Jincorrect »") && stderr.contains("cas 1214/1217"), "{stderr}");
 }
 
 #[test]
@@ -118,7 +125,7 @@ fn reponse_503_acceptee_seulement_si_user_a_ouvert_la_session() {
 
 #[test]
 fn banniere_latin1_de_plusieurs_lignes_lue_en_entier() {
-    let banniere = b"220-Serveur pr\xeat\r\n220-deux\r\n2200 fichiers\r\n quatre\r\n220 cinq\r\n";
+    let banniere = b"220-Serveur pr\xeat\r\n220-deux\r\n2200 fichiers\r\nles quatre\r\n220 cinq\r\n";
     let (code, stdout, _) = fuzz(&[&serveur(banniere, sain).0, "ftp", "ftp", "1217"]);
     assert_eq!(code, Some(0));
     assert!(stdout.contains("« 550 refuse »"), "{stdout}");

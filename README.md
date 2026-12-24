@@ -147,7 +147,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `exo02_ftp_command_test <hôte[:port]> <user> <pass>` | Fait de même et envoie la commande PWD |
 | `exo03_ftp_fuzzer <hôte[:port]> [user] [pass]` | Envoie MKD, CWD et STOR suivis de 10 à 2000 « A », par pas de 10, et annonce la dernière charge envoyée avant chaque plantage ; compte ftp/ftp par défaut |
 | `exo04_file_fuzzer -e <exécutable> -x <extension> [itérations]` | Altère un fichier pris au hasard dans `examples`, l'ouvre avec l'application, l'arrête au bout de 4 s et enregistre chaque plantage dans `crashes` (Windows uniquement, testé sous Wine) |
-| `exo05_http_fuzzer <hôte[:port]> [premier_cas]` | Envoie à un serveur HTTP (port 80 par défaut) les 58 596 cas que Sulley tire des cinq définitions du livre : verbes, verbes simples, POST, en-têtes et cookies. Affiche une ligne par cas et, si le serveur tombe, le cas en cause et celui où reprendre |
+| `exo05_http_fuzzer <hôte[:port]> [premier_cas]` | Envoie à un serveur HTTP (port 80 par défaut) les 58 596 cas que Sulley tire des cinq définitions du livre : verbes, verbes simples, POST, en-têtes et cookies. Affiche une ligne par cas et, si le serveur tombe ou se fige, le cas en cause et celui où reprendre |
 | `exo06_ftp_fuzzer <hôte[:port]> [user] [pass] [premier_cas] [commande]...` | Fait de même en FTP avec les 1217 cas du livre, sur USER, PASS puis STOR, ou d'autres commandes comme MKD et CWD ; port 21 et compte ftp/ftp par défaut |
 
 ### Chapitre 5 - Traitement d'images (PIL)

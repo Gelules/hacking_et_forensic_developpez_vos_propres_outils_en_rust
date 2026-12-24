@@ -3,10 +3,10 @@
 //! (<https://github.com/OpenRCE/sulley>, GPL), pour que les cas portent les mêmes numéros.
 
 use std::fmt;
-use std::io::{self, BufReader, ErrorKind, Write};
-use std::net::TcpStream;
+use std::io::{self, BufReader, ErrorKind, Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Motifs, chacun avec son nombre de répétitions : une valeur peut faire 1 Mo, elle n'est construite qu'à l'envoi.
 type Valeur = Vec<(Vec<u8>, usize)>;
@@ -184,7 +184,7 @@ impl Cas<'_> {
 }
 
 /// Début d'une valeur ou d'une réponse, sans caractère de commande du terminal.
-fn apercu(octets: &[u8]) -> String {
+pub fn apercu(octets: &[u8]) -> String {
     let suite = if octets.len() > 60 { "…" } else { "" };
     format!("« {}{suite} »", octets[..octets.len().min(60)].escape_ascii())
 }
@@ -215,24 +215,53 @@ pub fn premier_cas(argument: Option<&String>) -> Result<usize, String> {
     texte.parse().ok().filter(|n| *n > 0).ok_or(format!("Premier cas invalide : {texte}"))
 }
 
-/// Connexion où chaque réponse est attendue 5 s au plus.
+/// Attente la plus longue pour ouvrir une connexion, envoyer ou recevoir.
+const DELAI: Duration = Duration::from_secs(5);
+
+/// Essaie chaque adresse de cet hôte.
 pub fn connecter(adresse: &str) -> io::Result<BufReader<TcpStream>> {
-    let flux = TcpStream::connect(adresse).map_err(|e| io::Error::new(e.kind(), format!("{adresse}: {e}")))?;
-    flux.set_read_timeout(Some(Duration::from_secs(5)))?;
-    flux.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let nommer = |e: io::Error| io::Error::new(e.kind(), format!("{adresse}: {e}"));
+    let mut essai = Err(ErrorKind::AddrNotAvailable.into());
+    for ip in adresse.to_socket_addrs().map_err(nommer)? {
+        essai = TcpStream::connect_timeout(&ip, DELAI);
+        if essai.is_ok() { break; }
+    }
+    let flux = essai.map_err(nommer)?;
+    flux.set_read_timeout(Some(DELAI))?;
+    flux.set_write_timeout(Some(DELAI))?;
     Ok(BufReader::new(flux))
+}
+
+/// Lit jusqu'à la fin de ligne où `complete` accepte la réponse. Si elle n'arrive pas, rend le début reçu :
+/// un serveur qui se tait, ferme, envoie au compte-gouttes ou sans fin ne bloque pas l'appelant.
+pub fn lire(flux: &mut BufReader<TcpStream>, complete: impl Fn(&[u8]) -> bool) -> io::Result<Vec<u8>> {
+    let (debut, mut reponse) = (Instant::now(), Vec::new());
+    for octet in flux.bytes().take(100_000) {
+        match octet {
+            Ok(octet) => reponse.push(octet),
+            Err(_) if !reponse.is_empty() => break,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Err(io::Error::new(ErrorKind::TimedOut, "rien reçu en 5 s"));
+            }
+            Err(e) => return Err(e),
+        }
+        if reponse.ends_with(b"\n") && complete(&reponse) || debut.elapsed() > DELAI { break; }
+    }
+    if reponse.is_empty() { return Err(io::Error::new(ErrorKind::UnexpectedEof, "connexion fermée par le serveur")); }
+    Ok(reponse)
 }
 
 /// Envoie les cas de la dernière requête de chaque chemin, chacun dans sa session, à partir du cas `premier`.
 ///
-/// `ouvrir` ouvre une session et y envoie les requêtes valides qui précèdent ; `lire` attend la réponse au cas.
-/// Quand une session ne s'ouvre plus, le serveur est tombé, sauf erreur `PermissionDenied` : il refuse la session.
+/// `ouvrir` ouvre une session et y envoie les requêtes valides qui précèdent ; `complete` dit si les lignes
+/// reçues font une réponse entière. Le serveur est tombé quand une session ne s'ouvre plus, sauf erreur
+/// `PermissionDenied` : il la refuse.
 pub fn fuzzer(
     chemins: &[Vec<&Requete>],
     premier: usize,
     pause: Duration,
     ouvrir: impl Fn(&[&Requete]) -> io::Result<BufReader<TcpStream>>,
-    lire: impl Fn(&mut BufReader<TcpStream>) -> io::Result<Vec<u8>>,
+    complete: impl Fn(&[u8]) -> bool,
 ) -> Result<(), String> {
     let nom = |chemin: &[&Requete]| chemin.iter().map(|r| r.nom).collect::<Vec<_>>().join(" -> ");
     let nombres: Vec<_> = chemins.iter().map(|chemin| chemin[chemin.len() - 1].cas().count()).collect();
@@ -241,40 +270,48 @@ pub fn fuzzer(
     println!("{total} cas :");
     for (chemin, nombre) in chemins.iter().zip(nombres) { println!("  {nombre} pour {}", nom(chemin)); }
 
+    let ouvrir = |avant: &[&Requete]| {
+        thread::sleep(pause);
+        ouvrir(avant)
+    };
+    // Figé, ou mort derrière un relais, un serveur accepte encore les connexions : il doit répondre à une requête valide.
+    let verifier = || {
+        let mut flux = ouvrir(&[])?;
+        flux.get_mut().write_all(&chemins[0][0].valide())?;
+        lire(&mut flux, &complete)
+    };
+
     let (mut numero, mut muets, mut dernier) = (0, 0, None);
+    // Vrai au départ et après chaque cas sans réponse.
+    let mut doute = true;
     for chemin in chemins {
         let (requete, avant) = chemin.split_last().unwrap();
         for cas in requete.cas() {
             numero += 1;
             if numero < premier { continue; }
-            let mut flux = match ouvrir(avant) {
+            let vivant = if doute { verifier().map(drop) } else { Ok(()) };
+            let mut flux = match vivant.and_then(|()| ouvrir(avant)) {
                 Ok(flux) => flux,
                 Err(e) => return arret(dernier, e).map(|()| println!("Une fois le serveur relancé, reprendre au cas {numero}.")),
             };
             // Un refus pendant l'envoi, comme « 414 URI Too Long », se lit dans la réponse.
             let _ = flux.get_mut().write_all(&cas.octets());
-            let reponse = lire(&mut flux).map(|octets| apercu(octets.trim_ascii_end())).unwrap_or_else(|e| {
-                muets += 1;
-                match e.kind() {
-                    ErrorKind::WouldBlock | ErrorKind::TimedOut => "SANS RÉPONSE en 5 s".into(),
-                    ErrorKind::UnexpectedEof => "SANS RÉPONSE, connexion fermée".into(),
-                    _ => format!("SANS RÉPONSE, {e}"),
-                }
-            });
+            let reponse = lire(&mut flux, &complete);
+            doute = reponse.is_err();
+            muets += usize::from(doute);
+            let reponse = reponse.map_or_else(|e| format!("SANS RÉPONSE ({e})"), |octets| apercu(octets.trim_ascii_end()));
             let cas = format!("cas {numero}/{total}, {}{cas}", nom(chemin));
             println!("{cas} : {reponse}");
             dernier = Some(cas);
-            drop(flux);
-            thread::sleep(pause);
         }
     }
     // Le dernier cas a pu faire tomber le serveur, même après une réponse.
-    if let Err(e) = ouvrir(&[]) { return arret(dernier, e); }
+    if let Err(e) = verifier() { return arret(dernier, e); }
     println!("{} cas envoyés, dont {muets} sans réponse.", total + 1 - premier);
     Ok(())
 }
 
-/// La session ne s'ouvre plus. Sans aucun cas envoyé, ou si elle est refusée, c'est une erreur ; sinon une chute.
+/// Le serveur ne répond plus. Sans aucun cas envoyé, ou s'il refuse la session, c'est une erreur ; sinon une chute.
 fn arret(dernier: Option<String>, erreur: io::Error) -> Result<(), String> {
     match dernier {
         None => Err(erreur.to_string()),
@@ -353,8 +390,40 @@ pub fn requetes_http() -> [Requete<'static>; 5] {
     ]
 }
 
-#[test]
-fn port_par_defaut() {
-    let adresses = ["hote", "hote:8080", "::1", "[::1]:8080"].map(|hote| adresse(hote, 80));
-    assert_eq!(adresses, ["hote:80", "hote:8080", "::1:80", "[::1]:8080"]);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn port_par_defaut() {
+        let adresses = ["hote", "hote:8080", "::1", "[::1]:8080"].map(|hote| adresse(hote, 80));
+        assert_eq!(adresses, ["hote:80", "hote:8080", "::1:80", "[::1]:8080"]);
+    }
+
+    /// Lit la réponse d'un serveur qui n'envoie jamais de fin de ligne ; il renonce après 60 blocs.
+    fn lire_sans_fin(bloc: &'static [u8], pause: Duration) -> Vec<u8> {
+        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = connecter(&ecoute.local_addr().unwrap().to_string()).unwrap();
+        let (mut serveur, _) = ecoute.accept().unwrap();
+        thread::spawn(move || {
+            for _ in 0..60 {
+                if serveur.write_all(bloc).is_err() { return; }
+                thread::sleep(pause);
+            }
+        });
+        lire(&mut client, |_| true).unwrap()
+    }
+
+    #[test]
+    fn reponse_sans_fin_coupee() {
+        assert_eq!(lire_sans_fin(&[b'A'; 8192], Duration::ZERO).len(), 100_000);
+    }
+
+    #[test]
+    fn reponse_au_compte_gouttes_coupee() {
+        // Chaque octet arrive bien avant le délai de lecture ; en entier, la réponse prendrait 30 s.
+        let recue = lire_sans_fin(b"A", Duration::from_millis(500));
+        assert!((1..40).contains(&recue.len()), "{}", recue.len());
+    }
 }
