@@ -270,6 +270,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
         /// Adresse et bits de DR7 pour DR0 à DR3, à zéro une fois le point d'arrêt retiré.
         hardware_breakpoints: Vec<(u64, u64)>,
         guarded_pages: HashSet<usize>,
+        /// Threads déjà annoncés par un événement : lire les registres d'un autre peut bloquer wine.
+        threads: HashSet<u32>,
     }
 
     impl<'a> Debugger<'a> {
@@ -301,6 +303,9 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                     event.dwDebugEventCode.0, event.dwThreadId
                 );
                 let ours = event.dwProcessId == self.pid;
+                if ours {
+                    self.threads.insert(event.dwThreadId);
+                }
                 let mut status = DBG_CONTINUE;
 
                 match event.dwDebugEventCode {
@@ -317,7 +322,10 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                             self.write_debug_registers(event.dwThreadId)?;
                         }
                     }
-                    EXIT_THREAD_DEBUG_EVENT => println!("Thread exited"),
+                    EXIT_THREAD_DEBUG_EVENT => {
+                        println!("Thread exited");
+                        self.threads.remove(&event.dwThreadId);
+                    }
                     CREATE_PROCESS_DEBUG_EVENT => {
                         println!("Process created");
                         processes += 1;
@@ -416,7 +424,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             if hit {
                 context.0.Dr6 = 0;
                 SetThreadContext(*thread, &context.0)?;
-                self.update_threads()?;
+                self.update_threads();
             } else {
                 println!("  -> Single step");
             }
@@ -500,7 +508,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             }
             let dr7 = 1 << (slot * 2) | (condition | (length - 1) << 2) << (slot * 4 + 16);
             self.hardware_breakpoints.push((addr, dr7));
-            self.update_threads()
+            self.update_threads();
+            Ok(())
         }
 
         /// Recopie les points d'arrêt matériels dans les registres de débogage d'un thread.
@@ -519,14 +528,13 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             Ok(())
         }
 
-        unsafe fn update_threads(&self) -> Result<()> {
-            for tid in enumerate_threads(self.pid)? {
+        unsafe fn update_threads(&self) {
+            for &tid in &self.threads {
                 // Un thread en train de se terminer n'a plus de registres à modifier
                 if let Err(e) = self.write_debug_registers(tid) {
                     eprintln!("Thread {tid} : registres de débogage inchangés : {e}");
                 }
             }
-            Ok(())
         }
 
         unsafe fn bp_set_mem(&mut self, addr: usize, size: usize) -> Result<()> {
@@ -566,7 +574,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             }
             if !self.hardware_breakpoints.is_empty() {
                 self.hardware_breakpoints.fill((0, 0));
-                self.update_threads()?;
+                self.update_threads();
             }
             Ok(())
         }

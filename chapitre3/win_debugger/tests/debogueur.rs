@@ -89,10 +89,10 @@ fn cible() {
             attend(|| !debogueur_present());
             println!("cible : fin");
         }
-        // Ne touche aux points d'arrêt qu'une fois le débogueur parti ;
-        // les threads de « parcourue » atteignent des pages gardées pendant qu'il part,
+        // Ne touche aux points d'arrêt qu'une fois le débogueur parti. Pendant qu'il part, huit threads
+        // de « parcourue » atteignent des pages gardées, et ceux de « tempête » en créent d'autres.
         // « gardienne » garde elle-même la première page avant qu'il arrive
-        role @ ("piégée" | "parcourue" | "gardienne") => {
+        role @ ("piégée" | "parcourue" | "tempête" | "gardienne") => {
             if role == "gardienne" {
                 let garde = PAGE_READWRITE | PAGE_GUARD;
                 let page = GARDEE.as_ptr().cast();
@@ -102,14 +102,21 @@ fn cible() {
                 }
             }
             let printf = affiche_les_adresses();
-            let nombre = if role == "parcourue" { 8 } else { 0 };
+            let nombre = match role {
+                "parcourue" | "tempête" => 8,
+                _ => 0,
+            };
             let depart = &Barrier::new(nombre + 1);
             std::thread::scope(|threads| {
                 for i in 0..nombre {
                     threads.spawn(move || {
                         depart.wait();
                         for page in GARDEE[2..].iter().skip(i).step_by(nombre) {
-                            page.0[1].store(1, Ordering::Relaxed);
+                            if role == "parcourue" {
+                                page.0[1].store(1, Ordering::Relaxed);
+                            } else {
+                                spawn(|| ()).join().unwrap();
+                            }
                         }
                     });
                 }
@@ -529,7 +536,7 @@ fn ctrl_c_detache_la_cible_et_retire_les_points_d_arret() {
 /// Comme quand on quitte `win_debugger ... | more`
 #[test]
 fn une_sortie_fermee_detache_la_cible_et_retire_les_points_d_arret() {
-    let cible = detache("piégée", |cible, debogueur| {
+    let cible = detache("tempête", |cible, debogueur| {
         drop(debogueur.stdout.take());
         // Le débogueur ne s'en aperçoit qu'à l'événement suivant
         let processus = HANDLE(cible.processus.as_raw_handle());
