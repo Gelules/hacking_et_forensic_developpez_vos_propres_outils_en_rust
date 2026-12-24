@@ -332,6 +332,10 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                     }
                     CREATE_THREAD_DEBUG_EVENT => {
                         println!("Thread created");
+                        // Pas encore démarré : lire ses registres bloquerait wine, qui l'annoncera de nouveau
+                        if event.u.CreateThread.lpThreadLocalBase.is_null() {
+                            self.threads.remove(&event.dwThreadId);
+                        }
                         if ours && !self.hardware_breakpoints.is_empty() {
                             self.write_debug_registers(event.dwThreadId)?;
                         }
