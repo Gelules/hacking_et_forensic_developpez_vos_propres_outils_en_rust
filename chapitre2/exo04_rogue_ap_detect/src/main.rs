@@ -79,7 +79,7 @@ fn est_une_offre(options: &[u8]) -> bool {
 fn serveur(trame: &[u8]) -> Option<(MacAddr, Ipv4Addr)> {
     let eth = EthernetPacket::new(trame).filter(|p| p.get_ethertype() == EtherTypes::Ipv4)?;
     let ip = Ipv4Packet::new(eth.payload()).filter(|p| p.get_next_level_protocol() == IpNextHeaderProtocols::Udp)?;
-    let udp = UdpPacket::new(ip.payload()).filter(|p| (p.get_source(), p.get_destination()) == (67, 68))?;
+    let udp = UdpPacket::new(ip.payload()).filter(|p| p.get_destination() == 68)?;
     let dhcp = DhcpPacket::new(udp.payload()).filter(|p| p.get_op() == DhcpOperations::Reply)?;
     est_une_offre(dhcp.payload()).then(|| (eth.get_source(), ip.get_source()))
 }
@@ -205,26 +205,33 @@ mod tests {
     fn chaque_serveur_affiche_une_fois_jusqu_au_bout_du_delai() {
         let mut requete = reponse(3, 2);
         requete[42] = 1;
-        let mut autre_port = reponse(3, 2);
-        autre_port[35] = 66;
+        let mut vers_un_relais = reponse(3, 2);
+        vers_un_relais[37] = 67;
         let mut sans_cookie = reponse(3, 2);
         sans_cookie[42 + 236] = 0;
-        let mut trames = vec![requete, autre_port, sans_cookie, reponse(3, 5), vec![0; 5]];
+        let mut trames = vec![requete, vers_un_relais, sans_cookie, reponse(3, 5), vec![0; 5]];
         trames.extend([reponse(1, 2), reponse(1, 2), reponse(2, 2), reponse(1, 2)]);
+        // Un intrus qui prend l'IP du premier, une seconde IP sur la même machine, un serveur qui n'émet pas du port 67.
+        let (mut intrus, mut autre_ip, mut autre_port) = (reponse(1, 2), reponse(1, 2), reponse(4, 2));
+        (intrus[11], autre_ip[29], autre_port[35]) = (9, 9, 66);
+        trames.extend([intrus, autre_ip, autre_port]);
         // Une offre coupée n'importe où avant son genre ne compte pas et n'arrête pas l'écoute.
         trames.extend((0..reponse(3, 2).len() - 2).map(|n| reponse(3, 2)[..n].to_vec()));
 
         let (debut, delai) = (Instant::now(), Duration::from_millis(50));
         let (resultat, affiche) = ecoute(trames, delai, io::ErrorKind::TimedOut);
-        assert_eq!(affiche, "02:00:00:00:00:01\t192.168.1.1\n02:00:00:00:00:02\t192.168.1.2\n");
-        assert_eq!(resultat.unwrap(), 2);
+        let attendus = [(1, 1), (2, 2), (9, 1), (1, 9), (4, 4)].map(|(mac, ip)| format!("02:00:00:00:00:0{mac}\t192.168.1.{ip}\n"));
+        assert_eq!(affiche, attendus.concat());
+        assert_eq!(resultat.unwrap(), 5);
         assert!(debut.elapsed() >= delai);
     }
 
     #[test]
     fn interface_eteinte_signalee_sans_attendre_le_delai() {
-        let (resultat, affiche) = ecoute(vec![reponse(1, 2)], Duration::from_secs(60), io::ErrorKind::NetworkDown);
+        let (debut, delai) = (Instant::now(), Duration::from_secs(10));
+        let (resultat, affiche) = ecoute(vec![reponse(1, 2)], delai, io::ErrorKind::NetworkDown);
         assert_eq!(affiche, "02:00:00:00:00:01\t192.168.1.1\n");
         assert_eq!(resultat.unwrap_err().kind(), io::ErrorKind::NetworkDown);
+        assert!(debut.elapsed() < delai);
     }
 }
