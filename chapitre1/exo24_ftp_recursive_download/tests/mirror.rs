@@ -329,6 +329,22 @@ fn name_cut_to_that_of_another_file_is_an_error() {
 }
 
 #[test]
+fn dotted_word_of_a_name_is_not_a_time() {
+    // « 2003-03-20 » n'est pas reconnu : pris pour l'heure, « 20.03 » arrêterait la copie sur « c.txt », absent.
+    const TREE: Tree = &[
+        (
+            "/pub/",
+            "-rw-r--r-- 1 ftp ftp 5 2003-03-20  facture 20.03 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 03-20 10:18 fin.txt\r\n",
+        ),
+        ("/pub/fin.txt", "copie"),
+    ];
+    let (error, files) = failure(&workdir("point-dans-le-nom"), TREE);
+    assert!(error.contains("facture 20.03 c.txt"), "{error}");
+    assert_eq!(files, ["ftp_download/fin.txt : copie"]);
+}
+
+#[test]
 fn copy_continues_after_an_unknown_line_but_fails() {
     const TREE: Tree = &[
         (
