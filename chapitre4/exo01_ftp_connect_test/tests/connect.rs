@@ -79,8 +79,7 @@ fn refused_login_is_an_error() {
 
 #[test]
 fn missing_server_is_an_error() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    failure(&run(&free.to_string()));
+    failure(&run("127.0.0.1:1"));
 }
 
 #[test]

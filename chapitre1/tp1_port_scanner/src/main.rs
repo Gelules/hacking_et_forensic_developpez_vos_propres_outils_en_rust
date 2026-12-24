@@ -58,12 +58,11 @@ mod tests {
 
     #[test]
     fn distingue_un_port_ferme_d_une_adresse_injoignable() {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let local = "127.0.0.1:0".parse().unwrap();
         // Le noyau refuse une connexion TCP vers l'adresse de diffusion, sans rien émettre.
         let broadcast = "255.255.255.255:0".parse().unwrap();
-        assert_eq!(probe(&[broadcast], port), ('?', "injoignable"));
-        assert_eq!(probe(&[local, broadcast], port), ('-', "fermé"));
+        assert_eq!(probe(&[broadcast], 1), ('?', "injoignable"));
+        assert_eq!(probe(&[local, broadcast], 1), ('-', "fermé"));
     }
 
     // Une fois la file d'attente pleine, le noyau ignore les demandes de connexion.

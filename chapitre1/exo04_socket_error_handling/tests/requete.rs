@@ -93,8 +93,7 @@ fn n_accuse_pas_la_reception_quand_le_disque_est_plein() {
 
 #[test]
 fn signale_une_connexion_refusee() {
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let output = tool(port, "index.html").output().unwrap();
+    let output = tool(1, "index.html").output().unwrap();
 
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("Connexion impossible"));

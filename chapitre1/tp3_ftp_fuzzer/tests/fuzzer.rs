@@ -195,8 +195,7 @@ fn refused_login_is_an_error_and_not_a_crash() {
 
 #[test]
 fn missing_server_is_an_error_and_not_a_crash() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-    let (code, stdout, stderr) = fuzz(&free.to_string());
+    let (code, stdout, stderr) = fuzz("127.0.0.1:1");
     assert_eq!((code, stdout.as_str()), (Some(1), ""));
     assert!(!stderr.is_empty() && !stderr.contains("panicked"), "{stderr}");
 }
