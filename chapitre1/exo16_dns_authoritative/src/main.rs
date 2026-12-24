@@ -65,12 +65,14 @@ mod tests {
     use hickory_resolver::proto::rr::{RData, RecordType};
     use std::net::{Ipv4Addr, UdpSocket};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// Questions qui mettent les faux serveurs en panne.
-    const PANNES: [(&str, RecordType); 2] = [
+    const PANNES: [(&str, RecordType); 4] = [
         ("panne.exemple.test.", RecordType::NS),
         ("perdu.exemple.test.", RecordType::A),
+        ("refus.exemple.test.", RecordType::CNAME),
+        ("refus.exemple.test.", RecordType::A),
     ];
 
     /// Lance un faux serveur DNS sur 127.0.0.1, qui répond d'après `zone`, et rend son port.
@@ -97,6 +99,8 @@ mod tests {
                 reponse.metadata.response_code = ResponseCode::Refused;
             } else if PANNES.contains(&(nom.as_str(), genre)) {
                 reponse.metadata.response_code = ResponseCode::ServFail;
+            } else if nom == "muet.exemple.test." && genre != RecordType::TXT {
+                continue;
             } else if nom == "debit.exemple.test." {
                 // Comme un serveur qui limite son débit, jette les questions arrivées ensemble, sauf une.
                 thread::sleep(Duration::from_millis(50));
@@ -163,5 +167,29 @@ mod tests {
             assert_eq!(trouves.iter().map(ligne).collect::<Vec<_>>(), [attendu]);
             assert_eq!(echecs.len(), pannes);
         }
+    }
+
+    /// Le serveur échoue sur `pannes` types, mais donne le TXT de `nom`.
+    async fn reste_rendu(nom: &str, pannes: usize) {
+        let port = faux_serveur(&[(nom, RecordType::TXT, "reste")]);
+        let serveurs = [serveur(Ipv4Addr::LOCALHOST.into(), port)];
+        let nom = nom.parse().unwrap();
+        let (_, trouves, echecs) = interroger(&serveurs, &nom, &TYPES).await.unwrap();
+        let lignes: Vec<_> = trouves.iter().map(ligne).collect();
+        assert_eq!(lignes, [r#"TXT   "reste""#]);
+        assert_eq!(echecs.len(), pannes);
+    }
+
+    #[tokio::test]
+    async fn reste_rendu_malgre_les_refus() {
+        reste_rendu("refus.exemple.test.", 2).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "dure 10 s"]
+    async fn reste_rendu_malgre_les_silences() {
+        let debut = Instant::now();
+        reste_rendu("muet.exemple.test.", 9).await;
+        assert!(debut.elapsed().as_secs() < 15);
     }
 }

@@ -2,29 +2,32 @@
 
 use hickory_resolver::config::{LookupIpStrategy, NameServerConfig, ResolveHosts, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
+use hickory_resolver::net::NetError;
 use hickory_resolver::proto::rr::RecordType::{
     self, A, AAAA, CAA, CNAME, MX, NS, PTR, SOA, SRV, TXT,
 };
 use hickory_resolver::proto::rr::{Name, RData, Record};
 use hickory_resolver::TokioResolver;
+use std::collections::VecDeque;
 use std::error::Error;
 use std::net::IpAddr;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-/// A vient ensuite : le serveur qui échoue sur les deux est écarté.
+/// A vient ensuite : le serveur qui échoue sur les deux et ne donne rien d'autre est écarté.
 pub const TYPES: [RecordType; 10] = [CNAME, A, AAAA, SOA, NS, MX, PTR, SRV, TXT, CAA];
 
 /// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
 /// hickory, elle serait abandonnée au premier refus.
 /// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482), et l'un après
 /// l'autre : un serveur qui limite son débit perd une partie des questions posées ensemble.
+/// Après un silence, qui dure 5 s, les questions restantes partent quand même ensemble.
 /// Rend un résolveur limité à ce serveur, les enregistrements et les types restés sans réponse.
 pub async fn interroger(
     serveurs: &[NameServerConfig],
     nom: &Name,
     types: &[RecordType],
 ) -> Result<(TokioResolver, Vec<Record>, Vec<String>), Box<dyn Error>> {
-    'serveurs: for serveur in serveurs {
+    for serveur in serveurs {
         let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
         let mut constructeur =
             TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
@@ -36,21 +39,32 @@ pub async fn interroger(
         // IPv4 d'abord : bien des machines n'ont pas d'IPv6 qui fonctionne.
         options.ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
         let resolveur = constructeur.build()?;
+        let poser = |&genre: &RecordType| {
+            let (resolveur, nom) = (resolveur.clone(), nom.clone());
+            tokio::spawn(async move { resolveur.lookup(nom, genre).await })
+        };
 
         let (mut trouves, mut echecs) = (Vec::new(), Vec::new());
-        for &genre in types {
-            match resolveur.lookup(nom.clone(), genre).await {
+        let mut posees = VecDeque::new();
+        for (i, genre) in types.iter().enumerate() {
+            let question = posees.pop_front().unwrap_or_else(|| poser(genre));
+            match question.await? {
                 Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
                 Err(e) if e.is_no_records_found() => {}
-                Err(e) => echecs.push(format!("{genre}: {e}")),
+                Err(e) => {
+                    echecs.push(format!("{genre}: {e}"));
+                    if matches!(e, NetError::Timeout) && posees.is_empty() {
+                        posees.extend(types[i + 1..].iter().map(poser));
+                    }
+                }
             }
-            if genre == CNAME && !trouves.is_empty() {
+            if *genre == CNAME && !trouves.is_empty() {
                 break;
             }
-            if genre == A && echecs.len() == 2 {
-                eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
-                continue 'serveurs;
-            }
+        }
+        if trouves.is_empty() && echecs.get(1).is_some_and(|echec| echec.starts_with("A: ")) {
+            eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
+            continue;
         }
         return Ok((resolveur, trouves, echecs));
     }

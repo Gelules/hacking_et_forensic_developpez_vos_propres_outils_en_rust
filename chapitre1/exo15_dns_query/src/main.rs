@@ -1,28 +1,31 @@
 use hickory_resolver::config::{NameServerConfig, ResolveHosts, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
+use hickory_resolver::net::NetError;
 use hickory_resolver::proto::rr::RecordType::{
     self, A, AAAA, CAA, CNAME, MX, NS, PTR, SOA, SRV, TXT,
 };
 use hickory_resolver::proto::rr::{Name, RData, Record};
 use hickory_resolver::system_conf::read_system_conf;
 use hickory_resolver::TokioResolver;
+use std::collections::VecDeque;
 use std::env;
 use std::error::Error;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-/// A vient ensuite : le serveur qui échoue sur les deux est écarté.
+/// A vient ensuite : le serveur qui échoue sur les deux et ne donne rien d'autre est écarté.
 const TYPES: [RecordType; 10] = [CNAME, A, AAAA, SOA, NS, MX, PTR, SRV, TXT, CAA];
 
 /// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
 /// hickory, elle serait abandonnée au premier refus.
 /// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482), et l'un après
 /// l'autre : un serveur qui limite son débit perd une partie des questions posées ensemble.
+/// Après un silence, qui dure 5 s, les questions restantes partent quand même ensemble.
 /// Rend les enregistrements trouvés et les types restés sans réponse.
 async fn interroger(
     serveurs: &[NameServerConfig],
     nom: &Name,
 ) -> Result<(Vec<Record>, Vec<String>), Box<dyn Error>> {
-    'serveurs: for serveur in serveurs {
+    for serveur in serveurs {
         let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
         let mut constructeur =
             TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
@@ -32,21 +35,32 @@ async fn interroger(
         // Une question sans réponse est abandonnée après 5 s au lieu de 15.
         options.attempts = 0;
         let resolveur = constructeur.build()?;
+        let poser = |&genre: &RecordType| {
+            let (resolveur, nom) = (resolveur.clone(), nom.clone());
+            tokio::spawn(async move { resolveur.lookup(nom, genre).await })
+        };
 
         let (mut trouves, mut echecs) = (Vec::new(), Vec::new());
-        for genre in TYPES {
-            match resolveur.lookup(nom.clone(), genre).await {
+        let mut posees = VecDeque::new();
+        for (i, genre) in TYPES.iter().enumerate() {
+            let question = posees.pop_front().unwrap_or_else(|| poser(genre));
+            match question.await? {
                 Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
                 Err(e) if e.is_no_records_found() => {}
-                Err(e) => echecs.push(format!("{genre}: {e}")),
+                Err(e) => {
+                    echecs.push(format!("{genre}: {e}"));
+                    if matches!(e, NetError::Timeout) && posees.is_empty() {
+                        posees.extend(TYPES[i + 1..].iter().map(poser));
+                    }
+                }
             }
-            if genre == CNAME && !trouves.is_empty() {
+            if *genre == CNAME && !trouves.is_empty() {
                 break;
             }
-            if genre == A && echecs.len() == 2 {
-                eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
-                continue 'serveurs;
-            }
+        }
+        if trouves.is_empty() && echecs.get(1).is_some_and(|echec| echec.starts_with("A: ")) {
+            eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
+            continue;
         }
         return Ok((trouves, echecs));
     }
@@ -103,13 +117,15 @@ mod tests {
     use hickory_resolver::proto::rr::rdata::TXT;
     use std::net::UdpSocket;
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// Questions qui mettent les faux serveurs en panne.
-    const PANNES: [(&str, RecordType); 3] = [
+    const PANNES: [(&str, RecordType); 5] = [
         ("panne.exemple.test.", RecordType::CNAME),
         ("panne.exemple.test.", RecordType::SOA),
         ("perdu.exemple.test.", RecordType::A),
+        ("11.2.0.192.in-addr.arpa.", RecordType::CNAME),
+        ("11.2.0.192.in-addr.arpa.", RecordType::A),
     ];
 
     /// Lance un faux serveur DNS sur 127.0.0.1, qui répond d'après `zone` ; sans zone il refuse tout.
@@ -128,6 +144,8 @@ mod tests {
                 reponse.metadata.response_code = ResponseCode::Refused;
             } else if PANNES.contains(&(nom.as_str(), genre)) {
                 reponse.metadata.response_code = ResponseCode::ServFail;
+            } else if nom == "muet.exemple.test." && genre != RecordType::TXT {
+                continue;
             } else if nom == "debit.exemple.test." {
                 // Comme un serveur qui limite son débit, jette les questions arrivées ensemble, sauf une.
                 thread::sleep(Duration::from_millis(50));
@@ -171,7 +189,9 @@ mod tests {
             enregistrement("panne.exemple.test.", RecordType::A, "192.0.2.12"),
             enregistrement("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
             enregistrement("10.2.0.192.in-addr.arpa.", RecordType::PTR, "exemple.test."),
+            enregistrement("11.2.0.192.in-addr.arpa.", RecordType::PTR, "poste.test."),
             enregistrement("debit.exemple.test.", RecordType::TXT, "complet"),
+            enregistrement("muet.exemple.test.", RecordType::TXT, "reste"),
         ]
     }
 
@@ -224,6 +244,25 @@ mod tests {
         let serveurs = [faux_serveur(zone())];
         assert!(chercher("panne.exemple.test", &serveurs).await.is_err());
         assert!(chercher("exemple.test", &serveurs).await.is_ok());
+    }
+
+    /// Comme dnsmasq hors ligne, qui connaît le nom d'une adresse locale et refuse les autres questions.
+    #[tokio::test]
+    async fn nom_inverse_malgre_les_refus() {
+        let (lignes, echecs) = lignes("11.2.0.192.in-addr.arpa.").await;
+        assert_eq!(lignes, ["PTR   poste.test."]);
+        assert_eq!(echecs.len(), 2);
+    }
+
+    /// Comme une box coupée d'Internet, qui ne répond que pour ce qu'elle connaît.
+    #[tokio::test]
+    #[ignore = "dure 10 s"]
+    async fn reste_rendu_malgre_les_silences() {
+        let debut = Instant::now();
+        let (lignes, echecs) = lignes("muet.exemple.test.").await;
+        assert_eq!(lignes, [r#"TXT   "reste""#]);
+        assert_eq!(echecs.len(), 9);
+        assert!(debut.elapsed().as_secs() < 15);
     }
 
     #[tokio::test]
