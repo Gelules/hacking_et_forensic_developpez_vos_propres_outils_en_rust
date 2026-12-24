@@ -36,7 +36,7 @@ pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     // De l'UTF-8 valide en est, quoi que dise la balise ; mais une page tout en ASCII peut être en ISO-2022-JP
     let utf8 = (!data.is_ascii() && std::str::from_utf8(&data).is_ok()).then_some(UTF_8);
     // Une balise lisible octet par octet ne peut pas être en UTF-16, même si elle l'annonce
-    let (text, _, malformed) = header.or(utf8).or(meta.map(Encoding::output_encoding)).unwrap_or(UTF_8).decode(&data);
+    let (text, used, malformed) = header.or(utf8).or(meta.map(Encoding::output_encoding)).unwrap_or(UTF_8).decode(&data);
     let wrong = text.matches(char::REPLACEMENT_CHARACTER).count();
     let valid = text.chars().filter(|c| !c.is_ascii()).count() - wrong;
     if !malformed || wrong <= valid {
@@ -46,6 +46,10 @@ pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     let real = |c| matches!(c, '\u{80}'..='\u{ff}' | 'Œ' | 'œ' | '\u{2000}'..='\u{2fff}' | '\u{10000}'..);
     if !text.contains(real) {
         return Ok(WINDOWS_1252.decode(&data).0.into_owned());
+    }
+    // Annoncée dans un autre jeu, comme l'EUC-JP, elle y est sans doute : seul un bloc venu d'ailleurs est faux
+    if used != UTF_8 {
+        return Ok(text.into_owned());
     }
     // « é », « œ », « ’ » ou un emoji sont sans doute vrais : la page mêle les deux, et chaque octet faux est du latin-1
     Ok(data.utf8_chunks().flat_map(|part| [part.valid().into(), WINDOWS_1252.decode(part.invalid()).0]).collect())

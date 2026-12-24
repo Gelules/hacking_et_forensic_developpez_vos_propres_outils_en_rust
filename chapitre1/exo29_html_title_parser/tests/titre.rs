@@ -89,6 +89,9 @@ fn suit_le_jeu_de_caracteres_annonce() {
     // L'ISO-2022-JP n'a que des octets ASCII
     let page = b"<meta charset=iso-2022-jp><title>\x1b$BF|K\\8l\x1b(B</title>";
     assert_eq!(title_of_file("exo29_iso2022.html", page), "Titre: 日本語\n");
+    // Page en EUC-JP, commentaire en UTF-8 plus long qu'elle
+    let page = [b"<meta charset=euc-jp><title>\xc6\xfc\xcb\xdc\xa1\xfa</title>", "ありがとうございました".as_bytes()].concat();
+    assert_eq!(title_of_file("exo29_eucjp.html", &page), "Titre: 日本★\n");
 }
 
 #[test]
