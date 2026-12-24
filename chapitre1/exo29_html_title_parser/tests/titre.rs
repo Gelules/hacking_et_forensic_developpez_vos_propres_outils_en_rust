@@ -67,6 +67,9 @@ fn garde_les_accents_d_une_page_latin1() {
         let page = [b"<title>\xc9t\xe9</title>", text].concat();
         assert_eq!(title_of_file("exo29_fortuit.html", &page), "Titre: Été\n", "{}", text.escape_ascii());
     }
+    // « É» » dans le titre même : « ɻ » n'est pas un caractère vraisemblable
+    let page = b"<title>ACTUALIT\xc9 \xabLIBERT\xc9\xbb</title>";
+    assert_eq!(title_of_file("exo29_fortuit.html", page), "Titre: ACTUALITÉ «LIBERTÉ»\n");
 }
 
 #[test]
