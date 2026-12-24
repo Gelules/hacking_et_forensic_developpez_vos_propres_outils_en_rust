@@ -32,9 +32,9 @@ pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     let utf8 = (!data.is_ascii() && std::str::from_utf8(&data).is_ok()).then_some(UTF_8);
     // Une balise lisible octet par octet ne peut pas être en UTF-16, même si elle l'annonce
     let (text, _, malformed) = header.or(utf8).or(meta.map(Encoding::output_encoding)).unwrap_or(UTF_8).decode(&data);
-    // Page windows-1252 (latin-1) non annoncée : ses rares caractères valides sont fortuits, jamais « é » ni un autre du latin-1
+    // Page windows-1252 (latin-1) non annoncée : ses rares caractères valides sont fortuits, jamais « é » ni « ’ » (latin-1, ponctuation)
     let wrong = text.matches(char::REPLACEMENT_CHARACTER).count();
     let valid = text.chars().filter(|c| !c.is_ascii()).count() - wrong;
-    let latin1 = malformed && wrong > valid && !text.contains(|c| matches!(c, '\u{80}'..='\u{ff}'));
+    let latin1 = malformed && wrong > valid && !text.contains(|c| matches!(c, '\u{80}'..='\u{ff}' | '\u{2000}'..='\u{2fff}'));
     Ok(if latin1 { WINDOWS_1252.decode(&data).0 } else { text }.into_owned())
 }

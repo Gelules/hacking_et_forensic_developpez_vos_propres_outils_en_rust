@@ -66,8 +66,10 @@ fn des_octets_faux_ne_gatent_pas_une_page_utf8() {
     let page = b"<meta charset=utf-8><meta name=description content='coup\xc3'><title>L\xe2\x80\x99an</title>";
     assert_eq!(title_of_file("exo29_coupe.html", page), "Titre: L’an\n");
     // Commentaires des lecteurs en latin-1
-    let page = b"<title>\xc3\x89TAT</title>\xe9 \xe9 \xe9";
-    assert_eq!(title_of_file("exo29_mixte.html", page), "Titre: ÉTAT\n");
+    for title in ["ÉTAT", "Bob’s Diner – Menu"] {
+        let page = [format!("<title>{title}</title>").as_bytes(), b"\xe9 \xe9 \xe9"].concat();
+        assert_eq!(title_of_file("exo29_mixte.html", &page), format!("Titre: {title}\n"));
+    }
     // U+FFFD écrit tel quel dans une page valide
     let page = "<title>caf\u{FFFD}</title>".as_bytes();
     assert_eq!(title_of_file("exo29_remplace.html", page), "Titre: caf\u{FFFD}\n");
