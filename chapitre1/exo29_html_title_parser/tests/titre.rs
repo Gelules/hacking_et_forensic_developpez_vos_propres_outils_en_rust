@@ -56,9 +56,11 @@ fn garde_les_accents_d_une_page_latin1() {
     assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html", LATIN1), "Titre: L’été\n");
     // Serveur qui annonce de l'UTF-8 pour toutes ses pages
     assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html; charset=UTF-8", LATIN1), "Titre: L’été\n");
-    // « É» » est par hasard un caractère UTF-8 valide
-    let page = b"<title>\xc9t\xe9</title>\xabLIBERT\xc9\xbb";
-    assert_eq!(title_of_file("exo29_fortuit.html", page), "Titre: Été\n");
+    // Par hasard de l'UTF-8 valide : « É» », « Å“ » (œ), « Å’ » (Œ), et « â », espace insécable, « » » (du braille)
+    for text in [&b"\xabLIBERT\xc9\xbb"[..], b"\x84\xc5\x93", b"S\xc5\x92N", b"\xab\xa0An-Nis\xe2\xa0\xbb"] {
+        let page = [b"<title>\xc9t\xe9</title>", text].concat();
+        assert_eq!(title_of_file("exo29_fortuit.html", &page), "Titre: Été\n", "{}", text.escape_ascii());
+    }
 }
 
 #[test]
