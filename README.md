@@ -115,7 +115,7 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO et répo
 | `exo02_covert_channel <interface> <ip source>` | Affiche le message qu'une machine cache dans l'identifiant IP de ses paquets ICMP, jusqu'au paquet de TTL supérieur à 230 |
 | `exo03_ip_spoof <interface> <ip usurpée> <ip cible> <port> <mac>` | Envoie un paquet TCP SYN avec une adresse source usurpée. `mac` est celle de la cible, ou celle du routeur si la cible est sur un autre réseau |
 | `exo04_rogue_ap_detect <interface> [délai_s]` | Demande une adresse en DHCP et affiche l'adresse MAC et IP de chaque serveur qui répond dans le délai (10 s par défaut). Un serveur inconnu trahit un routeur ou un point d'accès indésirable ; un point d'accès qui ne distribue pas d'adresses n'est pas détecté |
-| `exo05_ipv6_neighbor_spoof <interface> <mac_cible> <ipv6_usurpée> <ipv6_cible> <mac_annoncée> [intervalle_s]` | Annonce à une machine, toutes les 5 s par défaut, une fausse adresse MAC pour une adresse IPv6, par exemple celle du routeur (Neighbor Advertisement) |
+| `exo05_ipv6_neighbor_spoof <interface> <mac_cible> <ipv6_usurpée> <ipv6_cible> <mac_annoncée> [intervalle_s]` | Annonce à une machine, toutes les 5 s par défaut, une fausse adresse MAC pour l'adresse IPv6 d'une autre machine (Neighbor Advertisement). Comme dans le livre, l'annonce dit que cette adresse n'est pas un routeur : usurper le routeur peut couper la route par défaut de la cible au lieu de détourner son trafic |
 
 > Nécessite les privilèges root/CAP_NET_RAW. Utilise la crate `pnet` (équivalent de Scapy). Sous Windows, `pnet` demande Npcap et son SDK (`Packet.lib`) pour compiler.
 
