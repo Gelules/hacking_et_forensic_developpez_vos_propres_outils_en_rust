@@ -62,7 +62,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-    /// Une sortie fermée (`| more` quitté) fait partir le débogueur : une panique laisserait les points d'arrêt posés.
+    /// Une sortie fermée (`| more` quitté) fait partir le débogueur au prochain événement : une panique
+    /// laisserait les points d'arrêt posés.
     macro_rules! println {
         ($($arg:tt)*) => {
             if let Err(e) = writeln!(stdout(), $($arg)*) {
@@ -292,21 +293,23 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
         unsafe fn debug_loop(&mut self, created: bool) -> Result<bool> {
             let mut event: DEBUG_EVENT = mem::zeroed();
             let mut processes = 0;
-            // Un thread bloqué dans une DllMain retient l'INT3 de l'attachement : ne l'attendre qu'une seconde
+            // Un thread bloqué dans une DllMain retient l'INT3 de l'attachement : ne l'attendre qu'une
+            // seconde sans événement
             let mut timeout = if created { INFINITE } else { 1000 };
             println!("Entering debug loop for PID {}...", self.pid);
 
             loop {
-                match WaitForDebugEvent(&mut event, timeout) {
+                let late = match WaitForDebugEvent(&mut event, timeout) {
                     // Détachement : plus aucun point d'arrêt posé ni aucun événement en attente
                     Err(_) if timeout == 0 => return Ok(true),
                     Err(_) if timeout == 1000 => {
-                        timeout = INFINITE;
-                        self.present();
-                        continue;
+                        // L'annonce d'un nouveau thread, elle, arrête la cible
+                        let _ = DebugBreakProcess(self.process);
+                        WaitForDebugEvent(&mut event, INFINITE)?;
+                        true
                     }
-                    result => result?,
-                }
+                    result => result.map(|()| false)?,
+                };
                 println!(
                     "Code d'événement : {} Thread ID : {}",
                     event.dwDebugEventCode.0, event.dwThreadId
@@ -319,11 +322,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
                 match event.dwDebugEventCode {
                     EXCEPTION_DEBUG_EVENT => {
-                        // L'INT3 de l'attachement suit l'annonce de tous les threads
-                        if timeout == 1000 {
-                            timeout = INFINITE;
-                            self.present();
-                        }
                         let record = &event.u.Exception.ExceptionRecord;
                         if !self.exception(ours, event.dwThreadId, record)? {
                             // Rendue à la cible, qui la traite ou se termine : acquittée, elle se répéterait sans fin
@@ -366,8 +364,15 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                     _ => {}
                 }
 
+                // Premier arrêt d'une cible attachée, une fois tous ses threads annoncés
+                let exception = event.dwDebugEventCode == EXCEPTION_DEBUG_EVENT;
+                if timeout == 1000 && (exception || late && processes != 0) {
+                    timeout = INFINITE;
+                    self.present();
+                    self.set_requested()?;
+                }
                 if DETACH.load(Ordering::Relaxed) && timeout != 0 {
-                    // Le premier INT3, qui pose les points demandés, peut encore arriver
+                    // L'INT3 du point d'entrée, qui pose les points demandés, peut encore arriver
                     self.requested.clear();
                     self.clear()?;
                     timeout = 0;
@@ -423,9 +428,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
         unsafe fn exception_handler_breakpoint(&mut self, tid: u32, addr: usize) -> Result<()> {
             let Some(&original) = self.breakpoints.get(&addr) else {
                 println!("  -> Breakpoint hit");
-                if self.entry.is_none() {
-                    self.set_requested()?;
-                }
                 return Ok(());
             };
             self.write_process_memory(addr, &[original])?;

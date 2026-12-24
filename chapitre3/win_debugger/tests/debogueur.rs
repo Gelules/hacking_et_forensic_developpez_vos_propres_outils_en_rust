@@ -145,20 +145,18 @@ fn cible() {
             });
             println!("cible : fin");
         }
-        // Comme un programme figé dans une DllMain, ne donne pas l'INT3 de l'attachement : DbgBreakPoint devient RET
-        "sans INT3" => {
-            unsafe {
-                let ntdll = LoadLibraryA(s!("ntdll.dll")).unwrap();
-                let int3 = GetProcAddress(ntdll, s!("DbgBreakPoint")).unwrap() as *mut u8;
-                let ecriture = PAGE_EXECUTE_READWRITE;
-                VirtualProtect(int3.cast(), 1, ecriture, &mut PAGE_PROTECTION_FLAGS(0)).unwrap();
-                int3.write(0xC3);
+        role @ ("abandonnée" | "sans INT3") => {
+            // Comme un programme figé dans une DllMain, ne donne pas l'INT3 de l'attachement : DbgBreakPoint devient RET
+            if role == "sans INT3" {
+                unsafe {
+                    let ntdll = LoadLibraryA(s!("ntdll.dll")).unwrap();
+                    let int3 = GetProcAddress(ntdll, s!("DbgBreakPoint")).unwrap() as *mut u8;
+                    let ecriture = PAGE_EXECUTE_READWRITE;
+                    VirtualProtect(int3.cast(), 1, ecriture, &mut PAGE_PROTECTION_FLAGS(0))
+                        .unwrap();
+                    int3.write(0xC3);
+                }
             }
-            affiche_les_adresses();
-            std::io::stdin().read_line(&mut String::new()).unwrap();
-            println!("cible : fin");
-        }
-        "abandonnée" => {
             let printf = affiche_les_adresses();
             std::io::stdin().read_line(&mut String::new()).unwrap();
             utilise_tout(printf, 0);
@@ -614,13 +612,27 @@ fn s_attache_a_une_cible_qui_cree_des_threads() {
 }
 
 #[test]
-fn se_detache_d_une_cible_dont_l_int3_ne_vient_pas() {
+fn s_attache_a_une_cible_dont_l_int3_ne_vient_pas() {
     let cible = Cible::lance("sans INT3");
-    let mut debogueur = cible.attache("");
+    let points = format!("hw {:#x} 4 w bp msvcrt.dll!printf", cible.ecrite);
+    let mut debogueur = cible.attache(&points);
     entree(&cible, &mut debogueur);
     let (sortie, erreurs, code) = termine(debogueur);
     assert_eq!(code, 0, "{sortie}{erreurs}");
     assert!(sortie.contains("RIP: 0x"), "{sortie}{erreurs}");
+    assert_eq!(sortie.matches("Point d'arrêt posé").count(), 2, "{sortie}");
+    cible.finit();
+}
+
+#[test]
+fn une_sortie_fermee_fait_partir_sans_attendre_l_int3() {
+    let cible = Cible::lance("sans INT3");
+    let mut debogueur = cible.attache("bp msvcrt.dll!printf");
+    // Les événements de l'attachement sont passés, et la seconde d'attente qui les suit court encore
+    sleep(Duration::from_millis(900));
+    drop(debogueur.stdout.take());
+    let (_, erreurs, code) = termine(debogueur);
+    assert_eq!(code, 0, "{erreurs}");
     cible.finit();
 }
 
