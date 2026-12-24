@@ -11,7 +11,7 @@ fn main() {
         std::process::exit(1);
     });
     let mut incomplet = false;
-    // Ordre du livre : les fichiers d'un dossier, triés, puis ses sous-dossiers.
+    // Comme dans le livre, les fichiers d'un dossier avant ses sous-dossiers ; triés en plus.
     for entry in WalkDir::new(dossier).sort_by_key(|e| (e.file_type().is_dir(), e.file_name().to_owned())) {
         let entry = match entry {
             Ok(entry) => entry,
@@ -44,6 +44,11 @@ fn date(path: &Path, incomplet: &mut bool) -> Result<String, Error> {
         exif => exif?,
     };
     let champs = [Tag::DateTimeDigitized, Tag::DateTimeOriginal, Tag::DateTime];
-    let champ = champs.into_iter().find_map(|tag| exif.get_field(tag, In::PRIMARY));
-    Ok(champ.map_or("(pas de date)".into(), |c| format!("{}: {}", c.tag, c.display_value())))
+    // Par numéro : certains logiciels rangent ces dates dans le bloc principal, hors du bloc EXIF.
+    let mut dates = champs.into_iter().flat_map(|tag| {
+        let memes = exif.fields().filter(move |c| c.ifd_num == In::PRIMARY && c.tag.number() == tag.number());
+        memes.map(move |c| format!("{tag}: {}", c.value.display_as(tag)))
+    });
+    // Une date inconnue s'écrit avec des blancs ou des zéros.
+    Ok(dates.find(|date| date.contains(|c| matches!(c, '1'..='9'))).unwrap_or("(pas de date)".into()))
 }

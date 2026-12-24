@@ -182,7 +182,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `script09_mp3_metadata <fichier.mp3>` | Affiche l'artiste, l'album, le titre et l'année d'un MP3 (ID3v2, sinon ID3v1) |
 | `script10_exif_reader <image>` | Affiche les champs EXIF d'une image JPEG, TIFF, PNG ou WebP |
 | `script11_pdf_metadata [dossier]` | Cherche, parmi les fichiers dont le nom contient `.pdf` en minuscules, ceux de plus de 5 pages dont l'auteur contient « ENI », et signale ceux qu'il n'a pas pu lire |
-| `script20_photo_dates <dossier>` | Parcourt une arborescence et affiche la date de numérisation (EXIF) de chaque JPEG ou, à défaut, une autre de ses dates, avec le nom du champ. Signale les fichiers qu'il n'a pas pu lire |
+| `script20_photo_dates <dossier>` | Parcourt une arborescence et affiche, pour chaque fichier dont le nom contient `.jpg` ou `.jpeg`, la date de numérisation (EXIF) ou, à défaut, une autre de ses dates, avec le nom du champ. Signale les fichiers qu'il n'a pas pu lire |
 
 #### Recherche et extraction
 | Outil et arguments | Description |
