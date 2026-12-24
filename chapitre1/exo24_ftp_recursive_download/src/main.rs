@@ -68,7 +68,9 @@ fn parse(line: &str) -> Option<(char, &str)> {
     let mut before = ["", ""];
     let (_, (word, name)) = columns.enumerate().find(|(i, (word, _))| {
         // « 10.18 » n'est une heure que juste après le jour ou le mois : « facture 20.03 c.txt » est un nom.
-        let dated = word.contains(':') || before.iter().any(|w| matches!(w.trim_end_matches('.').parse(), Ok(1..=31)));
+        // En tchèque, une espace insécable colle le mois au jour : « 20. bře 10.18 ».
+        let day = |w: &&str| matches!(w.split('.').next().map(str::parse), Some(Ok(1..=31)));
+        let dated = word.contains(':') || before.iter().any(day);
         before = [before[1], word];
         *i > 4 && dated && is_time(word) || *i > 5 && matches!(word.parse(), Ok(1600..=2199))
     })?;
