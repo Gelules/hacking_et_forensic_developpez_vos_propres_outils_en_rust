@@ -154,8 +154,13 @@ fn plante() {
     unsafe { (0x10 as *mut u8).write_volatile(0) };
 }
 
+/// Ne gère que les exceptions provoquées par la cible : reprendre après un INT3 oublié ou une panique bouclerait.
 unsafe extern "system" fn gere(exception: *mut EXCEPTION_POINTERS) -> i32 {
     let code = (*(*exception).ExceptionRecord).ExceptionCode;
+    match code {
+        EXCEPTION_SINGLE_STEP | EXCEPTION_GUARD_PAGE | EXCEPTION_ACCESS_VIOLATION => {}
+        _ => return EXCEPTION_CONTINUE_SEARCH,
+    }
     println!("cible : exception {:08x} gérée", code.0);
     if code == EXCEPTION_ACCESS_VIOLATION {
         std::process::exit(0);
