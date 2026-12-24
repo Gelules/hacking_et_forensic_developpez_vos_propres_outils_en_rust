@@ -87,12 +87,36 @@ fn numero_a_un_seul_chiffre_suivi() {
 
 #[test]
 fn commentaire_en_utf8_qui_ne_se_dit_pas_utf8() {
-    // Comme avec `zip -c`. « [é.txt] » occupe autant d'octets que « [10.txt] ».
-    let mut zip = archive(&[("10.txt", b"fini")]);
-    let place = zip.windows(8).position(|o| o == b"[10.txt]").unwrap();
-    zip[place..][..8].copy_from_slice("[é.txt]".as_bytes());
-    let (affiche, erreurs, code) = suit_archive("utf8.zip", &zip);
-    assert_eq!((affiche.as_str(), erreurs.as_str(), code), (r"File 10:\tfini\n[\xc3\xa9.txt]\n", "", Some(0)));
+    // Comme avec `zip -c`, puis en CP437. Ces textes occupent autant d'octets que « [10.txt] ».
+    for (brut, lu) in [("[é.txt]".as_bytes(), r"[\xc3\xa9.txt]"), (b"[\x820.txt]", r"[\xc3\xa90.txt]")] {
+        let mut zip = archive(&[("10.txt", b"fini")]);
+        let place = zip.windows(8).position(|o| o == b"[10.txt]").unwrap();
+        zip[place..][..8].copy_from_slice(brut);
+        let (affiche, erreurs, code) = suit_archive("utf8.zip", &zip);
+        assert_eq!((affiche, erreurs.as_str(), code), (format!(r"File 10:\tfini\n{lu}\n"), "", Some(0)));
+    }
+}
+
+#[test]
+fn commentaire_range_dans_le_champ_unicode() {
+    // Champ 0x6375 : version, CRC-32 du commentaire ordinaire, puis le vrai texte, ici « é ».
+    for (ordinaire, crc, lu) in [
+        (b"[10.txt]", b"O\x97\xc7\xf9", r"\xc3\xa9"),
+        // « 图片图片 » en GBK forme par hasard de l'UTF-8.
+        (b"\xcd\xbc\xc6\xac\xcd\xbc\xc6\xac", b"\xc1\x89\x91\x1b", r"\xc3\xa9"),
+        // `zip -c` garde le champ d'un commentaire qu'il remplace : le CRC ne va plus.
+        (b"[\xc3\xa9.txt]", b"O\x97\xc7\xf9", r"[\xc3\xa9.txt]"),
+    ] {
+        let mut options = FullFileOptions::default().with_file_comment("[10.txt]");
+        options.add_extra_field(0x6375, [b"\x01", &crc[..], b"\xc3\xa9"].concat(), true).unwrap();
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("10.txt", options).unwrap();
+        let mut zip = zip.finish().unwrap().into_inner();
+        let place = zip.windows(8).position(|o| o == b"[10.txt]").unwrap();
+        zip[place..][..8].copy_from_slice(ordinaire);
+        let (affiche, erreurs, code) = suit_archive("champ.zip", &zip);
+        assert_eq!((affiche, erreurs.as_str(), code), (format!(r"File 10:\t\n{lu}\n"), "", Some(0)));
+    }
 }
 
 #[test]

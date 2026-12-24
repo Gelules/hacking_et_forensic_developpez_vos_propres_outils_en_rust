@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Write};
+use zip::ExtraField;
 
 fn main() {
     let path = env::args_os().nth(1).unwrap_or_else(|| {
@@ -22,8 +23,16 @@ fn main() {
         let mut data = Vec::new();
         let lecture = archive.by_name(&name).and_then(|mut entry| {
             entry.read_to_end(&mut data)?;
-            // Bien des outils, dont `zip -c`, écrivent de l'UTF-8 sans l'indiquer : la crate le lit en CP437.
-            comments.push_str(std::str::from_utf8(entry.comment_raw()).unwrap_or(entry.comment()));
+            let brut = entry.comment_raw();
+            // Vrai texte rangé à part (champ 0x6375), valable si son CRC est celui du commentaire ordinaire.
+            let range = entry.extra_data_fields().any(|champ| {
+                matches!(champ, ExtraField::UnicodeComment(texte) if texte.clone().unwrap_valid(brut).is_ok())
+            });
+            comments.push_str(match std::str::from_utf8(brut) {
+                // Bien des outils, dont `zip -c`, écrivent de l'UTF-8 sans l'indiquer : la crate le lit en CP437.
+                Ok(utf8) if !range => utf8,
+                _ => entry.comment(),
+            });
             Ok(())
         });
         if let Err(e) = lecture { break Err(format!("{name}: {e}")); }
