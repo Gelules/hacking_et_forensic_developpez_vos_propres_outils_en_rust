@@ -1,119 +1,74 @@
-// Fuzzing FTP avec blocs Sulley (p. 201-203)
-// Se connecte à un serveur FTP, s'identifie, puis fuzze la commande
-// STOR (et optionnellement d'autres) avec des chaînes croissantes.
-// Équivalent de fuzzer_ability.py.
+// Fuzzing FTP par blocs (p. 201-203) : USER, puis PASS, puis STOR ou d'autres commandes, session ouverte.
 
-use std::env;
+use exo05_http_fuzzer::Primitive::{self, *};
+use exo05_http_fuzzer::{adresse, connecter, fuzzer, premier_cas, Requete};
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
-use std::thread;
 use std::time::Duration;
+use std::{env, process};
 
-fn recv_reply(reader: &mut BufReader<TcpStream>) -> io::Result<String> {
+/// Lit une réponse entière, en octets : « 220-… » se termine par « 220 … » (RFC 959, 4.2).
+fn recv_reply(stream: &mut BufReader<TcpStream>) -> io::Result<Vec<u8>> {
     let mut reply = Vec::new();
     loop {
         let start = reply.len();
-        reader.read_until(b'\n', &mut reply).map_err(|e| match e.kind() {
-            ErrorKind::WouldBlock | ErrorKind::TimedOut => {
-                io::Error::new(ErrorKind::TimedOut, "timeout")
-            }
-            _ => e,
-        })?;
+        stream.read_until(b'\n', &mut reply)?;
         let line = &reply[start..];
         if !line.ends_with(b"\n") {
-            return Err(io::Error::new(
-                ErrorKind::UnexpectedEof,
-                "connexion fermée",
-            ));
+            return Err(ErrorKind::UnexpectedEof.into());
         }
+        // Dans une réponse « 220-… », « 220 … » est la dernière ligne, pas « 2200 fichiers »
         let last = |c: &u8| c.is_ascii_whitespace() || start == 0 && *c != b'-';
         if line.get(..3) == reply.get(..3) && line.get(3).is_none_or(last) {
-            return Ok(String::from_utf8_lossy(&reply).trim_end().to_string());
+            return Ok(reply);
         }
     }
 }
 
-fn send_cmd(reader: &mut BufReader<TcpStream>, cmd: &str) -> io::Result<String> {
-    reader.get_mut().write_all(cmd.as_bytes())?;
-    reader.get_mut().write_all(b"\r\n")?;
-    recv_reply(reader)
+/// Lit la bannière, puis envoie ces requêtes valides. Le serveur doit tout accepter.
+fn ouvrir(adresse: &str, requetes: &[&Requete]) -> io::Result<BufReader<TcpStream>> {
+    let mut flux = connecter(adresse)?;
+    let mut requetes = requetes.iter();
+    let mut ouverte = false;
+    loop {
+        let reponse = recv_reply(&mut flux)?;
+        // Si USER suffit à ouvrir la session (230), un serveur peut répondre 503 à PASS.
+        if !matches!(reponse[0], b'2' | b'3') && !(ouverte && reponse.starts_with(b"503")) {
+            let reponse = String::from_utf8_lossy(&reponse);
+            return Err(io::Error::new(ErrorKind::PermissionDenied, format!("session refusée, {}", reponse.trim_end())));
+        }
+        ouverte = reponse.starts_with(b"230");
+        let Some(requete) = requetes.next() else { return Ok(flux) };
+        flux.get_mut().write_all(&requete.valide())?;
+    }
 }
 
-fn fuzz_longueurs() -> Vec<String> {
-    let mut v = Vec::new();
-    for &n in &[1, 10, 100, 256, 512, 1024, 2048, 4096, 8192, 16384, 65535] {
-        v.push("A".repeat(n));
-    }
-    v
-}
-
-fn ouvrir_session(
-    cible: &str,
-    user: &str,
-    pass: &str,
-) -> io::Result<BufReader<TcpStream>> {
-    let stream = TcpStream::connect(cible)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
-    let mut reader = BufReader::new(stream);
-    let banner = recv_reply(&mut reader)?;
-    eprintln!("Banner: {banner}");
-    let r = send_cmd(&mut reader, &format!("USER {user}"))?;
-    if !r.starts_with("331") && !r.starts_with("230") {
-        return Err(io::Error::other(format!("USER refusé : {r}")));
-    }
-    let r = send_cmd(&mut reader, &format!("PASS {pass}"))?;
-    if !r.starts_with("230") {
-        return Err(io::Error::other(format!("PASS refusé : {r}")));
-    }
-    Ok(reader)
+fn requete<'a>(commande: &'a str, argument: Primitive<'a>) -> Requete<'a> {
+    let corps = vec![Statique(commande.as_bytes()), Delimiteur(b" "), argument, Statique(b"\r\n")];
+    Requete { nom: commande, verbes: &[], corps }
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 4 {
-        eprintln!("Usage: {} <hôte:port> <user> <pass> [commandes...]", args[0]);
-        eprintln!("Par défaut : STOR. Exemples de commandes : STOR MKD CWD DELE RMD");
-        std::process::exit(1);
-    }
-    let cible = &args[1];
-    let user = &args[2];
-    let pass = &args[3];
-    let commandes: Vec<&str> = if args.len() > 4 {
-        args[4..].iter().map(|s| s.as_str()).collect()
-    } else {
-        vec!["STOR"]
+    let args: Vec<String> = env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let Some(hote) = args.first() else {
+        eprintln!("Usage: exo06_ftp_fuzzer <hôte[:port]> [utilisateur] [mot_de_passe] [premier_cas] [commande...]");
+        eprintln!("Par défaut : port 21, ftp, ftp, 1 et STOR");
+        process::exit(1);
     };
+    let adresse = adresse(hote, 21);
+    let compte = |rang| Statique(args.get(rang).map_or("ftp", String::as_str).as_bytes());
+    let (user, pass) = (requete("USER", compte(1)), requete("PASS", compte(2)));
+    let stor = ["STOR".to_string()];
+    let commandes = args.get(4..).filter(|c| !c.is_empty()).unwrap_or(&stor);
+    let commandes: Vec<_> = commandes.iter().map(|c| requete(c, Chaine(b"AAAA"))).collect();
+    let mut chemins = vec![vec![&user], vec![&user, &pass]];
+    chemins.extend(commandes.iter().map(|commande| vec![&user, &pass, commande]));
 
-    let mutations = fuzz_longueurs();
-    let mut compteur = 0usize;
-
-    for cmd in &commandes {
-        eprintln!("=== Fuzzing {cmd} ===");
-        for (i, mutation) in mutations.iter().enumerate() {
-            compteur += 1;
-            // Nouvelle connexion pour chaque essai (le serveur peut avoir planté).
-            let mut reader = match ouvrir_session(cible, user, pass) {
-                Ok(r) => r,
-                Err(e) => {
-                    println!("[{compteur}] {cmd} ({}o) → connexion impossible : {e}", mutation.len());
-                    // Attendre un peu, le serveur redémarre peut-être.
-                    thread::sleep(Duration::from_millis(250));
-                    continue;
-                }
-            };
-            match send_cmd(&mut reader, &format!("{cmd} {mutation}")) {
-                Ok(r) => {
-                    if i % 3 == 0 {
-                        eprintln!("[{compteur}] {cmd} ({}o) → {r}", mutation.len());
-                    }
-                }
-                Err(e) => {
-                    println!("[{compteur}] {cmd} ({}o) → {e} (crash ?)", mutation.len());
-                }
-            }
-            let _ = send_cmd(&mut reader, "QUIT");
-        }
+    let pause = Duration::from_millis(250);
+    let resultat = premier_cas(args.get(3))
+        .and_then(|premier| fuzzer(&chemins, premier, pause, |avant| ouvrir(&adresse, avant), recv_reply));
+    if let Err(e) = resultat {
+        eprintln!("Erreur: {e}");
+        process::exit(1);
     }
-    eprintln!("{compteur} mutations envoyées.");
 }

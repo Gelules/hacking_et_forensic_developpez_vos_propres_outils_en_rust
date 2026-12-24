@@ -999,6 +999,9 @@ dependencies = [
 [[package]]
 name = "exo06_ftp_fuzzer"
 version = "0.1.0"
+dependencies = [
+ "exo05_http_fuzzer",
+]
 
 [[package]]
 name = "exo06_udp_client"

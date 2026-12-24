@@ -2,3 +2,6 @@
 name = "exo06_ftp_fuzzer"
 version = "0.1.0"
 edition = "2021"
+
+[dependencies]
+exo05_http_fuzzer = { path = "../exo05_http_fuzzer" }
