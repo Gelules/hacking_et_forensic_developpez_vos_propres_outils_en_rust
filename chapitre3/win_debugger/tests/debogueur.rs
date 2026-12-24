@@ -201,7 +201,11 @@ fn utilise_tout(printf: Printf, i: u16) {
 fn attend(condition: impl Fn() -> bool) {
     let debut = Instant::now();
     while !condition() {
-        assert!(debut.elapsed().as_secs() < 10, "la cible attend en vain");
+        if debut.elapsed().as_secs() >= 10 {
+            println!("la cible attend en vain");
+            // Une panique attendrait sans fin les threads arrêtés à la barrière
+            std::process::exit(1);
+        }
         sleep(Duration::from_millis(5));
     }
 }
