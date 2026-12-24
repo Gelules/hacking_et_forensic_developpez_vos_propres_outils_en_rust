@@ -150,10 +150,10 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 
 | Outil et arguments | Description |
 |---|---|
-| `script01_image_info <image>` | Affiche le format, la taille et le type de pixels d'une image (après décodage, sauf pour TIFF, PNM, TGA et EXR), puis l'ouvre dans la visionneuse du système (`xdg-open`) |
+| `script01_image_info <image>` | Affiche le format, la taille et le type de pixels d'une image (après décodage, sauf pour TIFF, PNM et certains TGA), puis l'ouvre dans la visionneuse du système (`xdg-open`) |
 | `script02_convert_jpeg <image>...` | Convertit chaque image en JPEG, dans un fichier `.jpg` du même nom, remplacé s'il existe. Un fichier déjà nommé `.jpg` est ignoré |
 | `script03_thumbnail <image>...` | Crée pour chaque image une miniature JPEG de 128x128 au plus, nommée `<nom>.thumbnail` et remplacée si elle existe |
-| `script04_identify_images <image>...` | Identifie des images par leur contenu : format, taille et type de pixels (après décodage, sauf pour TIFF, PNM, TGA et EXR). Signale les fichiers non reconnus |
+| `script04_identify_images <image>...` | Identifie des images par leur contenu : format, taille et type de pixels (après décodage, sauf pour TIFF, PNM et certains TGA). Signale les fichiers non reconnus |
 | `script05_captcha_gen [sortie] [police.ttf]` | Génère un captcha de 6 caractères au hasard (`captcha.png` et `/usr/share/fonts/TTF/DejaVuSans-Bold.ttf` par défaut) |
 
 > Utilise la crate `image`, qui lit les formats courants, mais moins que PIL/Pillow.
