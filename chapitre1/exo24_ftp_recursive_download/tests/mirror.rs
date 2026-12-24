@@ -198,6 +198,7 @@ fn folder_argument_in_latin1_is_copied() {
 #[test]
 fn every_listing_format_is_copied() {
     // Sans groupe, date ISO, groupe avec un espace, jour avant le mois, puis DOS : un nom coupé donnerait « c.txt ».
+    // Puis ls en italien (« 10.18 ») et en allemand (deux espaces après l'année).
     const TREE: Tree = &[
         (
             "/pub/",
@@ -207,7 +208,9 @@ fn every_listing_format_is_copied() {
              -rw-r--r-- 1 ftp domain users 2003 Mar 20 2003 3 c.txt\r\n\
              -rw-r--r-- 1 ftp ftp 5 20 mars  2003 4 c.txt\r\n\
              03-20-03  10:18AM                    5 5 c.txt\r\n\
-             20-03-2003  22:18       <DIR>          6 c.txt\r\n",
+             20-03-2003  22:18       <DIR>          6 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 20 mar 10.18 7 2024 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 20. M\u{e4}r 2003  8 c.txt\r\n",
         ),
         ("/pub/6 c.txt/", "insgesamt 8\r\n-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 six\r\n"),
         ("/pub/6 c.txt/six", ""),
@@ -217,6 +220,8 @@ fn every_listing_format_is_copied() {
         ("/pub/3 c.txt", "trois"),
         ("/pub/4 c.txt", "quatre"),
         ("/pub/5 c.txt", "cinq"),
+        ("/pub/7 2024 c.txt", "sept"),
+        ("/pub/8 c.txt", "huit"),
     ];
     let (output, files) = mirror(&workdir("formats"), &serve("127.0.0.1", TREE), "/pub");
     assert_eq!((output.status.code(), String::from_utf8_lossy(&output.stderr)), (Some(0), "".into()));
@@ -227,6 +232,8 @@ fn every_listing_format_is_copied() {
         "4 c.txt : quatre",
         "5 c.txt : cinq",
         "6 c.txt/six : ",
+        "7 2024 c.txt : sept",
+        "8 c.txt : huit",
         "c.txt : zero",
     ];
     assert_eq!(files, expected.map(|file| format!("ftp_download/{file}")));
@@ -301,6 +308,23 @@ fn refused_subfolder_is_an_error() {
     const TREE: Tree = &[("/pub/", "drwx------ 2 ftp ftp 0 Mar 20 2003 prive\r\n")];
     let (error, _) = failure(&workdir("prive"), TREE);
     assert!(error.contains("/pub/prive") && error.contains("550 refuse"), "{error}");
+}
+
+#[test]
+fn name_cut_to_that_of_another_file_is_an_error() {
+    // En polonais, ls date un vieux fichier « 2003-03-20 » : c'est « 2024 » qui passe pour l'année.
+    const TREE: Tree = &[
+        (
+            "/pub/",
+            "-rw-r--r-- 1 ftp ftp 5 20 mar 10:18 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 2003-03-20  bilan 2024 c.txt\r\n",
+        ),
+        ("/pub/c.txt", "zero"),
+        ("/pub/bilan 2024 c.txt", "bilan"),
+    ];
+    let (error, files) = failure(&workdir("coupe"), TREE);
+    assert!(error.contains("bilan 2024 c.txt"), "{error}");
+    assert_eq!(files, ["ftp_download/c.txt : zero"]);
 }
 
 #[test]

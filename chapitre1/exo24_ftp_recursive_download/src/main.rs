@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::error::Error;
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -64,10 +65,17 @@ fn parse(line: &str) -> Option<(char, &str)> {
         return None;
     }
     // Le nom suit l'heure (sixième colonne au plus tôt) ou l'année (septième) : avant, « 2003 » est une taille.
-    let (_, (_, name)) = columns.enumerate().find(|(i, (word, _))| {
-        *i > 4 && word.contains(':') || *i > 5 && matches!(word.parse(), Ok(1600..=2199))
+    let (_, (word, name)) = columns.enumerate().find(|(i, (word, _))| {
+        *i > 4 && is_time(word) || *i > 5 && matches!(word.parse(), Ok(1600..=2199))
     })?;
-    Some((line.chars().next()?, name))
+    // En allemand, ls aligne l'année par une espace après elle, pas avant : « 20. Mär 2003  nom ».
+    let aligned_after = !is_time(word) && !line.contains(&format!("  {word} "));
+    Some((line.chars().next()?, name.strip_prefix(' ').filter(|_| aligned_after).unwrap_or(name)))
+}
+
+/// « 10:18 », ou « 10.18 » : ls l'écrit ainsi en italien, suédois, tchèque et hongrois.
+fn is_time(word: &str) -> bool {
+    word.contains(':') || word.len() == 5 && word.get(2..3) == Some(".") && word.parse::<f32>().is_ok()
 }
 
 /// Écrit d'abord dans un fichier provisoire : un fichier tronqué ne porte jamais son vrai nom.
@@ -90,8 +98,10 @@ fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<bool,
     fs::create_dir_all(local)?;
     let parent = remote.trim_end_matches('/');
     let mut complete = true;
+    let mut seen = HashSet::new();
     for line in ftp.list(None)? {
-        match parse(&line) {
+        // Un nom déjà vu dans cette liste est un nom mal coupé : la ligne compte comme non reconnue.
+        match parse(&line).filter(|(_, name)| seen.insert(name.to_string())) {
             Some((_, "." | "..")) => {}
             Some(('d', name)) => {
                 complete &= download_dir(ftp, &format!("{parent}/{name}"), &local.join(local_name(name)?))?
