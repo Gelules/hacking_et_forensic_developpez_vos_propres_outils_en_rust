@@ -95,16 +95,17 @@ fn fuzze_user_puis_pass_puis_chaque_commande() {
 
 #[test]
 fn session_refusee_est_une_erreur_et_pas_une_chute() {
+    const REFUS: &str = "530-Login \x1b[2Jincorrect\r\n Le motif, sur une autre ligne, dépasse les soixante octets d'un aperçu.\r\n530 Fin";
     let mut connexions = 0;
     let (adresse, _commandes) = serveur(b"220 pret\r\n", move |commande| {
         connexions += (commande == "PASS s:cret\r\n") as u32;
-        if connexions == 2 { Some("530 Login \x1b[2Jincorrect") } else { sain(commande) }
+        if connexions == 2 { Some(REFUS) } else { sain(commande) }
     });
     let (code, stdout, stderr) = fuzz(&[&adresse, "eni", "s:cret", "1214"]);
     assert_eq!(code, Some(1));
     assert!(!stdout.contains("CRASH"), "{stdout}");
-    // Le terminal ne reçoit pas l'ordre de s'effacer.
-    assert!(stderr.contains(r"« 530 Login \x1b[2Jincorrect »") && stderr.contains("cas 1214/1217"), "{stderr}");
+    // Le motif est entier, et le terminal ne reçoit pas l'ordre de s'effacer.
+    assert!(stderr.contains(&format!("« {} »", REFUS.as_bytes().escape_ascii())) && stderr.contains("cas 1214/1217"), "{stderr}");
 }
 
 #[test]

@@ -184,7 +184,7 @@ impl Cas<'_> {
 }
 
 /// Début d'une valeur ou d'une réponse, sans caractère de commande du terminal.
-pub fn apercu(octets: &[u8]) -> String {
+fn apercu(octets: &[u8]) -> String {
     let suite = if octets.len() > 60 { "…" } else { "" };
     format!("« {}{suite} »", octets[..octets.len().min(60)].escape_ascii())
 }
@@ -236,7 +236,7 @@ pub fn connecter(adresse: &str) -> io::Result<BufReader<TcpStream>> {
 /// un serveur qui se tait, ferme, envoie au compte-gouttes ou sans fin ne bloque pas l'appelant.
 pub fn lire(flux: &mut BufReader<TcpStream>, complete: impl Fn(&[u8]) -> bool) -> io::Result<Vec<u8>> {
     let (debut, mut reponse) = (Instant::now(), Vec::new());
-    for octet in flux.bytes().take(100_000) {
+    while let Some(octet) = flux.by_ref().bytes().next() {
         match octet {
             Ok(octet) => reponse.push(octet),
             Err(_) if !reponse.is_empty() => break,
@@ -245,8 +245,11 @@ pub fn lire(flux: &mut BufReader<TcpStream>, complete: impl Fn(&[u8]) -> bool) -
             }
             Err(e) => return Err(e),
         }
-        if reponse.ends_with(b"\n") && complete(&reponse) || debut.elapsed() > DELAI { break; }
+        if reponse.ends_with(b"\n") && complete(&reponse) || reponse.len() == 100_000 { break; }
+        // Hors délai, lire sans attendre ce qui est déjà arrivé : l'outil a pu être suspendu.
+        if debut.elapsed() > DELAI { flux.get_ref().set_nonblocking(true)?; }
     }
+    flux.get_ref().set_nonblocking(false)?;
     if reponse.is_empty() { return Err(io::Error::new(ErrorKind::UnexpectedEof, "connexion fermée par le serveur")); }
     Ok(reponse)
 }
@@ -254,8 +257,8 @@ pub fn lire(flux: &mut BufReader<TcpStream>, complete: impl Fn(&[u8]) -> bool) -
 /// Envoie les cas de la dernière requête de chaque chemin, chacun dans sa session, à partir du cas `premier`.
 ///
 /// `ouvrir` ouvre une session et y envoie les requêtes valides qui précèdent ; `complete` dit si les lignes
-/// reçues font une réponse entière. Le serveur est tombé quand une session ne s'ouvre plus, sauf erreur
-/// `PermissionDenied` : il la refuse.
+/// reçues font une réponse entière. Le serveur est tombé quand une requête valide reste sans réponse ou qu'une
+/// session ne s'ouvre plus, sauf erreur `PermissionDenied` : il la refuse.
 pub fn fuzzer(
     chemins: &[Vec<&Requete>],
     premier: usize,
@@ -393,6 +396,7 @@ pub fn requetes_http() -> [Requete<'static>; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::BufRead;
     use std::net::TcpListener;
 
     #[test]
@@ -401,10 +405,11 @@ mod tests {
         assert_eq!(adresses, ["hote:80", "hote:8080", "::1:80", "[::1]:8080"]);
     }
 
-    /// Lit la réponse d'un serveur qui n'envoie jamais de fin de ligne ; il renonce après 60 blocs.
+    /// Lit la réponse d'un serveur qui envoie ce bloc sans s'arrêter ; il renonce après 60 blocs.
     fn lire_sans_fin(bloc: &'static [u8], pause: Duration) -> Vec<u8> {
-        let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut client = connecter(&ecoute.local_addr().unwrap().to_string()).unwrap();
+        // « localhost » a souvent deux adresses : le serveur n'écoute que sur la première.
+        let ecoute = TcpListener::bind("localhost:0").unwrap();
+        let mut client = connecter(&format!("localhost:{}", ecoute.local_addr().unwrap().port())).unwrap();
         let (mut serveur, _) = ecoute.accept().unwrap();
         thread::spawn(move || {
             for _ in 0..60 {
@@ -412,18 +417,24 @@ mod tests {
                 thread::sleep(pause);
             }
         });
-        lire(&mut client, |_| true).unwrap()
+        let recue = lire(&mut client, |_| true).unwrap();
+        // La lecture suivante attend de nouveau.
+        client.fill_buf().unwrap();
+        recue
     }
 
     #[test]
     fn reponse_sans_fin_coupee() {
         assert_eq!(lire_sans_fin(&[b'A'; 8192], Duration::ZERO).len(), 100_000);
+        // Une ligne entière est rendue sans attendre la suite.
+        assert_eq!(lire_sans_fin(b"A\n", Duration::from_secs(1)), b"A\n");
     }
 
     #[test]
     fn reponse_au_compte_gouttes_coupee() {
-        // Chaque octet arrive bien avant le délai de lecture ; en entier, la réponse prendrait 30 s.
-        let recue = lire_sans_fin(b"A", Duration::from_millis(500));
-        assert!((1..40).contains(&recue.len()), "{}", recue.len());
+        // Chaque bloc arrive bien avant le délai de lecture ; en entier, la réponse prendrait 60 s.
+        let recue = lire_sans_fin(&[b'A'; 9000], Duration::from_secs(1)).len();
+        // Coupée après 5 s environ ; le dernier bloc arrivé, plus grand que le tampon, est rendu en entier.
+        assert!((4..=8).any(|blocs| recue == blocs * 9000), "{recue}");
     }
 }

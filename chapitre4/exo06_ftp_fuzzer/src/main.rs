@@ -1,7 +1,7 @@
 // Fuzzing FTP par blocs (p. 201-203) : USER, puis PASS, puis STOR ou d'autres commandes, session ouverte.
 
 use exo05_http_fuzzer::Primitive::{self, *};
-use exo05_http_fuzzer::{adresse, apercu, connecter, fuzzer, lire, premier_cas, Requete};
+use exo05_http_fuzzer::{adresse, connecter, fuzzer, lire, premier_cas, Requete};
 use std::io::{self, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -24,8 +24,8 @@ fn ouvrir(adresse: &str, requetes: &[&Requete]) -> io::Result<BufReader<TcpStrea
         let reponse = lire(&mut flux, complete)?;
         // Si USER suffit à ouvrir la session (230), un serveur peut répondre 503 à PASS.
         if !matches!(reponse[0], b'2' | b'3') && !(ouverte && reponse.starts_with(b"503")) {
-            let reponse = apercu(reponse.trim_ascii_end());
-            return Err(io::Error::new(ErrorKind::PermissionDenied, format!("session refusée, {reponse}")));
+            let reponse = reponse.trim_ascii_end().escape_ascii();
+            return Err(io::Error::new(ErrorKind::PermissionDenied, format!("session refusée, « {reponse} »")));
         }
         // Sa suite passerait pour la réponse à la commande suivante.
         if reponse.get(3) == Some(&b'-') && !complete(&reponse) {
@@ -93,6 +93,7 @@ mod tests {
 
     #[test]
     fn banniere_coupee_entre_deux_lignes_refusee() {
-        assert_eq!(session(b"220-un\r\n"), Err("réponse incomplète".into()));
+        // « les » n'est pas le code 220 : la bannière continue.
+        assert_eq!(session(b"220-un\r\nles deux\r\n"), Err("réponse incomplète".into()));
     }
 }
