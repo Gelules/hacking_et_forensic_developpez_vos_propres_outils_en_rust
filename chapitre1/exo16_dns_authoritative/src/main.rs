@@ -65,6 +65,7 @@ mod tests {
     use hickory_resolver::proto::rr::{RData, RecordType};
     use std::net::{Ipv4Addr, UdpSocket};
     use std::thread;
+    use std::time::Duration;
 
     /// Questions qui mettent les faux serveurs en panne.
     const PANNES: [(&str, RecordType); 2] = [
@@ -96,6 +97,12 @@ mod tests {
                 reponse.metadata.response_code = ResponseCode::Refused;
             } else if PANNES.contains(&(nom.as_str(), genre)) {
                 reponse.metadata.response_code = ResponseCode::ServFail;
+            } else if nom == "debit.exemple.test." {
+                // Comme un serveur qui limite son débit, jette les questions arrivées ensemble, sauf une.
+                thread::sleep(Duration::from_millis(50));
+                prise.set_nonblocking(true).unwrap();
+                while prise.recv_from(&mut tampon).is_ok() {}
+                prise.set_nonblocking(false).unwrap();
             }
             // Un alias est rendu quel que soit le type demandé.
             let types = [genre, RecordType::CNAME];
@@ -129,6 +136,7 @@ mod tests {
             ("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
             ("srv.exemple.test.", RecordType::SRV, "0 100 389 dc.test."),
             ("caa.exemple.test.", RecordType::CAA, r#"0 issue "ca.test""#),
+            ("debit.exemple.test.", RecordType::TXT, "complet"),
         ]);
 
         // Nom, enregistrement attendu, nombre de types en échec.
@@ -140,6 +148,7 @@ mod tests {
             ("perdu.exemple.test.", "CNAME mort.test.", 0),
             ("srv.exemple.test.", "SRV   0 100 389 dc.test.", 0),
             ("caa.exemple.test.", r#"CAA   0 issue "ca.test""#, 0),
+            ("debit.exemple.test.", "TXT   \"complet\"", 0),
         ];
         for (nom, attendu, pannes) in attendus {
             let resultat = chercher(nom, &serveurs, autorite).await;

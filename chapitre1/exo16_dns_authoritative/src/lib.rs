@@ -11,41 +11,35 @@ use std::error::Error;
 use std::net::IpAddr;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-pub const TYPES: [RecordType; 10] = [CNAME, SOA, NS, A, AAAA, MX, PTR, SRV, TXT, CAA];
+/// A vient ensuite : le serveur qui échoue sur les deux est écarté.
+pub const TYPES: [RecordType; 10] = [CNAME, A, AAAA, SOA, NS, MX, PTR, SRV, TXT, CAA];
 
 /// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
 /// hickory, elle serait abandonnée au premier refus.
-/// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482).
+/// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482), et l'un après
+/// l'autre : un serveur qui limite son débit perd une partie des questions posées ensemble.
 /// Rend un résolveur limité à ce serveur, les enregistrements et les types restés sans réponse.
 pub async fn interroger(
     serveurs: &[NameServerConfig],
     nom: &Name,
     types: &[RecordType],
 ) -> Result<(TokioResolver, Vec<Record>, Vec<String>), Box<dyn Error>> {
-    for serveur in serveurs {
+    'serveurs: for serveur in serveurs {
         let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
         let mut constructeur =
             TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
         let options = constructeur.options_mut();
         // /etc/hosts n'est pas le DNS.
         options.use_hosts_file = ResolveHosts::Never;
-        // Un serveur muet est abandonné après 5 s au lieu de 15.
+        // Une question sans réponse est abandonnée après 5 s au lieu de 15.
         options.attempts = 0;
         // IPv4 d'abord : bien des machines n'ont pas d'IPv6 qui fonctionne.
         options.ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
         let resolveur = constructeur.build()?;
-        // Toutes les questions partent avant d'attendre la première réponse.
-        let questions: Vec<_> = types
-            .iter()
-            .map(|&genre| {
-                let (resolveur, nom) = (resolveur.clone(), nom.clone());
-                tokio::spawn(async move { resolveur.lookup(nom, genre).await })
-            })
-            .collect();
 
         let (mut trouves, mut echecs) = (Vec::new(), Vec::new());
-        for (&genre, question) in types.iter().zip(questions) {
-            match question.await? {
+        for &genre in types {
+            match resolveur.lookup(nom.clone(), genre).await {
                 Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
                 Err(e) if e.is_no_records_found() => {}
                 Err(e) => echecs.push(format!("{genre}: {e}")),
@@ -53,11 +47,12 @@ pub async fn interroger(
             if genre == CNAME && !trouves.is_empty() {
                 break;
             }
+            if genre == A && echecs.len() == 2 {
+                eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
+                continue 'serveurs;
+            }
         }
-        if echecs.len() < types.len() {
-            return Ok((resolveur, trouves, echecs));
-        }
-        eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
+        return Ok((resolveur, trouves, echecs));
     }
     Err("aucun serveur DNS utilisable".into())
 }

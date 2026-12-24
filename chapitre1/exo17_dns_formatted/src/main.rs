@@ -232,7 +232,9 @@ Résultats pour www.exemple.test. (tous les types)
 
 Résultats pour exemple.test. (tous les types)
 
-1  SOA   Autorité de départ:
+1  A     adresse IP:  192.0.2.10
+2  AAAA  adresse IP:  2001:db8::10
+3  SOA   Autorité de départ:
       ns1.exemple.test.
       admin.exemple.test.
       serial 7
@@ -240,9 +242,7 @@ Résultats pour exemple.test. (tous les types)
       retry 600 s
       expire 86400 s
       minimum 60 s
-2  NS    Serveur de noms: ns1.exemple.test.
-3  A     adresse IP:  192.0.2.10
-4  AAAA  adresse IP:  2001:db8::10
+4  NS    Serveur de noms: ns1.exemple.test.
 5  MX    Serveur Mail: mail.exemple.test., priorité 10
 6  MX    Serveur Mail: ns1.exemple.test., priorité 20
 7  SRV   Data:        0 100 389 dc.test.
@@ -289,7 +289,7 @@ pas trouvé
         let (complet, texte) = exploration("192.0.2.10").await;
         for bloc in [
             "10.2.0.192.in-addr.arpa. (tous les types)\n\n1  PTR   nom d'hôte:  exemple.test.\n---",
-            "Résultats pour exemple.test. (tous les types)\n\n1  SOA",
+            "Résultats pour exemple.test. (tous les types)\n\n1  A",
         ] {
             assert!(complet && texte.contains(bloc), "{texte}");
         }

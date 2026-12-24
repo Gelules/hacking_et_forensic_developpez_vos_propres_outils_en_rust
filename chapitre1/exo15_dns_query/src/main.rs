@@ -10,34 +10,32 @@ use std::env;
 use std::error::Error;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
-const TYPES: [RecordType; 10] = [CNAME, SOA, NS, A, AAAA, MX, PTR, SRV, TXT, CAA];
+/// A vient ensuite : le serveur qui échoue sur les deux est écarté.
+const TYPES: [RecordType; 10] = [CNAME, A, AAAA, SOA, NS, MX, PTR, SRV, TXT, CAA];
 
 /// Interroge le premier serveur qui répond, dans l'ordre de la liste : confiée entière à
 /// hickory, elle serait abandonnée au premier refus.
-/// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482).
+/// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482), et l'un après
+/// l'autre : un serveur qui limite son débit perd une partie des questions posées ensemble.
 /// Rend les enregistrements trouvés et les types restés sans réponse.
 async fn interroger(
     serveurs: &[NameServerConfig],
     nom: &Name,
 ) -> Result<(Vec<Record>, Vec<String>), Box<dyn Error>> {
-    for serveur in serveurs {
+    'serveurs: for serveur in serveurs {
         let config = ResolverConfig::from_name_servers(vec![serveur.clone()]);
         let mut constructeur =
             TokioResolver::builder_with_config(config, TokioRuntimeProvider::default());
         let options = constructeur.options_mut();
         // /etc/hosts n'est pas le DNS.
         options.use_hosts_file = ResolveHosts::Never;
-        // Un serveur muet est abandonné après 5 s au lieu de 15.
+        // Une question sans réponse est abandonnée après 5 s au lieu de 15.
         options.attempts = 0;
         let resolveur = constructeur.build()?;
-        let questions = TYPES.map(|genre| {
-            let (resolveur, nom) = (resolveur.clone(), nom.clone());
-            tokio::spawn(async move { resolveur.lookup(nom, genre).await })
-        });
 
         let (mut trouves, mut echecs) = (Vec::new(), Vec::new());
-        for (genre, question) in TYPES.into_iter().zip(questions) {
-            match question.await? {
+        for genre in TYPES {
+            match resolveur.lookup(nom.clone(), genre).await {
                 Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
                 Err(e) if e.is_no_records_found() => {}
                 Err(e) => echecs.push(format!("{genre}: {e}")),
@@ -45,11 +43,12 @@ async fn interroger(
             if genre == CNAME && !trouves.is_empty() {
                 break;
             }
+            if genre == A && echecs.len() == 2 {
+                eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
+                continue 'serveurs;
+            }
         }
-        if echecs.len() < TYPES.len() {
-            return Ok((trouves, echecs));
-        }
-        eprintln!("Serveur {} écarté: {}", serveur.ip, echecs[0]);
+        return Ok((trouves, echecs));
     }
     Err("aucun serveur DNS utilisable".into())
 }
@@ -104,10 +103,12 @@ mod tests {
     use hickory_resolver::proto::rr::rdata::TXT;
     use std::net::UdpSocket;
     use std::thread;
+    use std::time::Duration;
 
     /// Questions qui mettent les faux serveurs en panne.
-    const PANNES: [(&str, RecordType); 2] = [
+    const PANNES: [(&str, RecordType); 3] = [
         ("panne.exemple.test.", RecordType::CNAME),
+        ("panne.exemple.test.", RecordType::SOA),
         ("perdu.exemple.test.", RecordType::A),
     ];
 
@@ -127,6 +128,12 @@ mod tests {
                 reponse.metadata.response_code = ResponseCode::Refused;
             } else if PANNES.contains(&(nom.as_str(), genre)) {
                 reponse.metadata.response_code = ResponseCode::ServFail;
+            } else if nom == "debit.exemple.test." {
+                // Comme un serveur qui limite son débit, jette les questions arrivées ensemble, sauf une.
+                thread::sleep(Duration::from_millis(50));
+                prise.set_nonblocking(true).unwrap();
+                while prise.recv_from(&mut tampon).is_ok() {}
+                prise.set_nonblocking(false).unwrap();
             }
             // Un alias est rendu quel que soit le type demandé.
             let types = [genre, RecordType::CNAME];
@@ -164,6 +171,7 @@ mod tests {
             enregistrement("panne.exemple.test.", RecordType::A, "192.0.2.12"),
             enregistrement("perdu.exemple.test.", RecordType::CNAME, "mort.test."),
             enregistrement("10.2.0.192.in-addr.arpa.", RecordType::PTR, "exemple.test."),
+            enregistrement("debit.exemple.test.", RecordType::TXT, "complet"),
         ]
     }
 
@@ -181,10 +189,10 @@ mod tests {
         assert_eq!(
             lignes,
             [
-                "SOA   ns1.exemple.test. admin.exemple.test. 7 3600 600 86400 60",
-                "NS    ns1.exemple.test.",
                 "A     192.0.2.10",
                 "AAAA  2001:db8::10",
+                "SOA   ns1.exemple.test. admin.exemple.test. 7 3600 600 86400 60",
+                "NS    ns1.exemple.test.",
                 "MX    10 mail.exemple.test.",
                 "SRV   0 100 389 dc.test.",
                 r#"TXT   "l'\xe9t\xe9" "suite""#,
@@ -212,10 +220,16 @@ mod tests {
     async fn panne_sur_un_type_signalee() {
         let (lignes, echecs) = lignes("panne.exemple.test.").await;
         assert_eq!(lignes, ["A     192.0.2.12"]);
-        assert!(echecs.len() == 1 && echecs[0].starts_with("CNAME: "));
+        assert!(echecs.len() == 2 && echecs[0].starts_with("CNAME: "));
         let serveurs = [faux_serveur(zone())];
         assert!(chercher("panne.exemple.test", &serveurs).await.is_err());
         assert!(chercher("exemple.test", &serveurs).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn debit_limite_par_le_serveur() {
+        let debit = lignes("debit.exemple.test.").await;
+        assert_eq!(debit, (vec![r#"TXT   "complet""#.into()], vec![]));
     }
 
     #[tokio::test]
