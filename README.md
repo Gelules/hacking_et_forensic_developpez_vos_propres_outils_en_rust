@@ -4,7 +4,7 @@ Portage en Rust des outils Python du livre **« Hacking et Forensic - Développe
 
 ## Structure
 
-Chaque outil est un binaire Rust indépendant, dans un répertoire du même nom. Les tableaux donnent ses arguments, entre crochets quand ils sont facultatifs, et ce qu'il fait. Certains scripts du livre [ne sont pas portés](#scripts-non-portés).
+Chaque outil est un binaire Rust, dans un répertoire du même nom. Les tableaux donnent ses arguments, entre crochets quand ils sont facultatifs, et ce qu'il fait. Quelques outils réutilisent le code d'un autre : `exo17` celui d'`exo16`, `exo30`, `exo31` et `exo31b` celui d'`exo29`, `exo39` et `script13` celui d'`exo38`. Certains scripts du livre [ne sont pas portés](#scripts-non-portés).
 
 ### Chapitre 1 - Le réseau
 
@@ -15,12 +15,12 @@ Chaque outil est un binaire Rust indépendant, dans un répertoire du même nom.
 | `exo02_http_get` | Envoie une requête HTTP GET à www.google.com et affiche une seule lecture, 2048 octets au plus |
 | `exo03_http_get_loop` | Envoie la même requête et affiche la réponse entière, lue en boucle |
 | `exo04_socket_error_handling <hôte> <port> <fichier>` | Demande un fichier à un serveur HTTP ; chaque étape en échec a son message et donne le code de sortie 1. Le fichier est envoyé tel quel après GET, par exemple `/index.html` |
-| `exo05_ftp_raw` | Ouvre une session FTP anonyme sur ftp.gnu.org (USER, PASS, HELP, QUIT) et affiche les réponses |
+| `exo05_ftp_raw` | Ouvre une session FTP anonyme sur ftp.gnu.org (USER, PASS, HELP, QUIT) et affiche les réponses, sauf celle à QUIT |
 | `exo06_udp_client <hôte> <port>` | Envoie en UDP une ligne lue au clavier et affiche les réponses jusqu'à Ctrl-C |
 | `exo07_tcp_server` | Écoute sur le port 5555 et affiche l'adresse de chaque client jusqu'à Ctrl-C |
 | `exo08_tcp_accept` | Écoute sur le port 5555, accepte un client, affiche son adresse et se termine |
 | `exo09_chat_server` | Discute avec un client TCP (`nc <hôte> 5555`) jusqu'à ce qu'il envoie « fin » ou se déconnecte |
-| `exo10_remote_shell [adresse[:port]]` | Ouvre un shell `/bin/sh` au client qui envoie « root » (Unix seulement). Écoute sur 127.0.0.1:1338 ; pour accepter les autres machines, comme dans le livre, donner `0.0.0.0` |
+| `exo10_remote_shell [adresse:port]` | Ouvre un shell `/bin/sh` au client qui envoie « root » (Unix seulement). Écoute sur 127.0.0.1:1338 ; pour accepter les autres machines, comme dans le livre, donner `0.0.0.0:1338`. Une commande en cours peut survivre au départ du client |
 
 #### DNS
 | Outil et arguments | Description |
@@ -29,11 +29,11 @@ Chaque outil est un binaire Rust indépendant, dans un répertoire du même nom.
 | `exo12_dns_all_entries [hôte]` | Affiche une entrée numérotée par adresse et par protocole (TCP, UDP, RAW) |
 | `exo13_dns_tcp_only [hôte]` | Affiche les seules entrées TCP, numérotées, sans contacter la cible |
 | `exo14_reverse_dns [adresse IP]` | Affiche le nom d'une adresse IP selon la configuration de la machine, `/etc/hosts` compris |
-| `exo15_dns_query [nom]` | Affiche les enregistrements CNAME, SOA, NS, A, AAAA, MX, PTR et TXT d'un nom, demandés aux serveurs DNS de la machine |
+| `exo15_dns_query [nom]` | Affiche les enregistrements CNAME, SOA, NS, A, AAAA, MX, PTR, SRV, TXT et CAA d'un nom, demandés aux serveurs DNS de la machine |
 | `exo16_dns_authoritative [nom]` | Trouve les serveurs de noms du domaine et leur demande directement les mêmes enregistrements |
-| `exo17_dns_formatted [nom ou adresse IP]` | Met en forme la recherche d'`exo16`, puis affiche un bloc par serveur de noms, serveur de messagerie ou alias rencontré |
+| `exo17_dns_formatted [nom ou adresse IP]` | Met en forme la recherche d'`exo16`, puis affiche un bloc par serveur de noms, serveur de messagerie ou alias rencontré et, pour une adresse IP, par machine trouvée |
 
-Sans argument, ces outils interrogent www.google.com, et `exo14` 8.8.8.8.
+Sans argument, ces outils cherchent www.google.com, et `exo14` le nom de 8.8.8.8.
 
 #### FTP
 | Outil et arguments | Description |
@@ -44,7 +44,7 @@ Sans argument, ces outils interrogent www.google.com, et `exo14` 8.8.8.8.
 | `exo21_ftp_upload <serveur[:port]> <user> <pass> <fichier> [dossier distant]` | Envoie un fichier en binaire. Le mot de passe est visible dans la liste des processus |
 | `exo22_ftp_nlst` | Compte, trie et affiche les noms à la racine de ftp.gnu.org (NLST) |
 | `exo23_ftp_dir` | Affiche la liste détaillée de la même racine (LIST) et le nombre d'entrées |
-| `exo24_ftp_recursive_download <serveur[:port]> <dossier distant>` | Copie un dossier et ses sous-dossiers dans `ftp_download`. Les liens sont signalés mais pas suivis ; l'outil s'arrête au premier fichier refusé |
+| `exo24_ftp_recursive_download <serveur[:port]> <dossier distant>` | Copie un dossier et ses sous-dossiers dans `ftp_download`. Les liens sont signalés mais pas suivis. Une ligne de liste non reconnue est signalée et donne le code de sortie 1 ; l'outil s'arrête au premier fichier refusé |
 
 #### Web / HTTP
 | Outil et arguments | Description |
@@ -60,7 +60,7 @@ Sans argument, ces outils interrogent www.google.com, et `exo14` 8.8.8.8.
 | `exo29_html_title_parser [fichier ou url]` | Affiche le titre d'une page HTML |
 | `exo30_html_entity_parser [fichier ou url]` | Affiche le titre, entités décodées (`&amp;` donne `&`) |
 | `exo31_html_charref_parser [fichier ou url]` | Affiche le titre, références de caractères décodées (`&#174;` donne `®`) |
-| `exo31b_html_links [fichier ou url]` | Liste les liens d'une page, avec leur texte et leur adresse |
+| `exo31b_html_links [fichier ou url]` | Liste les liens d'une page, avec leur texte et leur adresse, sauf ceux placés dans `<noscript>` |
 
 Sans argument, ces outils ouvrent http://www.google.com.
 
@@ -69,20 +69,20 @@ Sans argument, ces outils ouvrent http://www.google.com.
 |---|---|
 | `exo32_smtp_send <serveur[:port]> <from> <to[,to...]>` | Envoie le texte lu sur l'entrée standard à un ou plusieurs destinataires |
 | `exo33_smtp_headers <serveur[:port]> <from> <to> <sujet> <date> <message>` | Envoie un message avec le sujet, la date (transmise telle quelle) et le texte choisis, et un Message-ID généré |
-| `exo34_smtp_attachment <serveur[:port]> <from> <to> <fichier>` | Envoie un fichier joint, dont le type MIME est déduit de l'extension |
+| `exo34_smtp_attachment <serveur[:port]> <from> <to> <fichier>` | Envoie un fichier joint. Son type MIME est déduit de l'extension, sauf pour un courriel (`.eml`, `.mht`), joint comme un fichier quelconque |
 | `exo35_email_analyzer < message.eml` | Affiche les en-têtes, le sujet et le corps décodé d'un courriel. Un message multipart est refusé, comme dans le livre |
-| `exo36_email_date < message.eml` | Affiche en heure locale la date d'envoi d'un courriel |
+| `exo36_email_date < message.eml` | Affiche en heure locale la date d'envoi d'un courriel. Une date sans fuseau, ou au fuseau inconnu (CET, CEST...), est refusée ; le livre la suppose locale |
 | `exo37_smtp_debug <serveur[:port]> <from> <to> [to...]` | Envoie un message de test et affiche tout le dialogue avec le serveur |
 | `exo38_pop3_retrieve <serveur[:port]> <user> <pass>` | Affiche le nombre et la taille des messages d'une boîte POP3, puis chaque message |
 | `exo39_pop3_monitor <serveur[:port]> <user> <pass> <expéditeur>` | Signale les messages dont l'expéditeur contient l'adresse donnée |
 
-Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO. `exo38` et `exo39` envoient le mot de passe en clair, comme dans le livre.
+Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO et répond en ASCII ou en UTF-8. `exo38` et `exo39` envoient le mot de passe en clair, comme dans le livre.
 
 #### SSL
 | Outil et arguments | Description |
 |---|---|
 | `exo40_ssl_connect [hôte[:port]]` | Ouvre une connexion TLS et affiche la page d'accueil (www.google.com par défaut). Contrairement au livre, le certificat est vérifié |
-| `exo41_ssl_cert_verify <autorité.pem> <hôte[:port]>` | Vérifie le certificat d'un serveur avec un fichier d'autorité, affiche les champs du sujet et de l'émetteur, puis la page d'accueil |
+| `exo41_ssl_cert_verify <autorité.pem> <hôte[:port]>` | Vérifie le certificat d'un serveur avec un fichier d'autorité, affiche les champs du sujet et de l'émetteur, puis la page d'accueil. Contrairement à l'exemple du livre, l'hôte est cherché dans les noms alternatifs du certificat ; OpenSSL 4 ignore son CN |
 
 #### Bases de données
 | Outil et arguments | Description |
@@ -96,16 +96,16 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO. `exo38`
 | `exo48_postgres_batch [dsn]` | Remplace le contenu de la table par quatre lignes, dans une transaction |
 | `exo49_postgres_fetchall [dsn]` | Affiche toutes les lignes de la table |
 
-`url` vaut `mysql://root:@127.0.0.1/python_db` par défaut, et `dsn` `"host=localhost user=postgres dbname=python_db"`. Les connexions ne sont pas chiffrées.
+`url` vaut `mysql://root:@127.0.0.1/python_db` par défaut, et `dsn` `"host=localhost user=postgres dbname=python_db"`. Dans `url`, `localhost` désigne toujours 127.0.0.1 : un serveur en IPv6 seul s'écrit `[::1]`. Les connexions ne sont pas chiffrées.
 
 #### Travaux pratiques
 | Outil et arguments | Description |
 |---|---|
 | `tp1_port_scanner <hôte>` | Teste 11 ports TCP courants sur toutes les adresses d'un hôte : ouvert, fermé, délai dépassé ou injoignable |
 | `tp2_mailer` | Pose ses questions, puis envoie un message simple, une page HTML lue dans un fichier, ou une page HTML avec une pièce jointe |
-| `tp3_ftp_fuzzer <serveur[:port]>` | Envoie MKD, CWD et STOR suivis de 20 à 2000 « A », par pas de 20, et annonce la dernière charge envoyée avant le premier plantage |
-| `tp4_subdomain_parser <url>` | Liste les sous-domaines cités dans une page |
-| `tp5_mysql_bruteforce <serveur[:port]> <dictionnaire> [rapport]` | Essaie chaque mot d'un dictionnaire comme mot de passe root d'un serveur MySQL, sans chiffrement |
+| `tp3_ftp_fuzzer <serveur[:port]>` | Se connecte avec le compte ftp/ftp, envoie MKD, CWD et STOR suivis de 20 à 2000 « A », par pas de 20, et annonce la dernière charge envoyée avant le premier plantage |
+| `tp4_subdomain_parser <url>` | Liste les sous-domaines du domaine de l'URL (`www.icq.com` donne `icq.com`) cités dans une page, sauf `www` |
+| `tp5_mysql_bruteforce <serveur[:port]> <dictionnaire> [rapport]` | Essaie chaque mot d'un dictionnaire comme mot de passe root d'un serveur MySQL, sans chiffrement. `localhost` y désigne aussi 127.0.0.1. Un mot de plus de 213 octets est signalé, mais pas essayé |
 
 ### Chapitre 2 - Scapy (pnet)
 
@@ -122,9 +122,9 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO. `exo38`
 | Outil et arguments | Description |
 |---|---|
 | `win_debugger create <commande> [point d'arrêt]...` | Lance un programme, affiche ses threads et leurs registres, suit ses événements et ses exceptions |
-| `win_debugger attach <pid> [point d'arrêt]...` | Fait de même avec un processus existant ; Entrée le détache sans le tuer |
+| `win_debugger attach <pid> [point d'arrêt]...` | Fait de même avec un processus existant ; Entrée ou Ctrl+C le détache sans le tuer |
 
-Un point d'arrêt est retiré dès qu'il est atteint. Il s'écrit sous l'une de ces formes :
+Un point d'arrêt est retiré dès qu'il est atteint ; avec `mem`, chaque page de la zone provoque un arrêt. Il s'écrit sous l'une de ces formes :
 
 ```text
 bp <adresse>                    logiciel
@@ -143,18 +143,18 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 |---|---|
 | `exo01_ftp_connect_test <hôte[:port]> <user> <pass>` | Teste la connexion à un serveur FTP et affiche chaque réponse |
 | `exo02_ftp_command_test <hôte[:port]> <user> <pass>` | Fait de même et envoie la commande PWD |
-| `exo03_ftp_fuzzer <hôte[:port]> [user] [pass]` | Envoie MKD, CWD et STOR suivis de 10 à 2000 « A », par pas de 10, et annonce la dernière charge envoyée avant chaque plantage |
+| `exo03_ftp_fuzzer <hôte[:port]> [user] [pass]` | Envoie MKD, CWD et STOR suivis de 10 à 2000 « A », par pas de 10, et annonce la dernière charge envoyée avant chaque plantage ; compte ftp/ftp par défaut |
 | `exo04_file_fuzzer -e <exécutable> -x <extension> [itérations]` | Altère un fichier pris au hasard dans `examples`, l'ouvre avec l'application, l'arrête au bout de 4 s et enregistre chaque plantage dans `crashes` (Windows uniquement, testé sous Wine) |
 
 ### Chapitre 5 - Traitement d'images (PIL)
 
 | Outil et arguments | Description |
 |---|---|
-| `script01_image_info <image>` | Affiche le format, la taille et le type de pixels d'une image, puis l'ouvre dans la visionneuse du système (`xdg-open`) |
-| `script02_convert_jpeg <image>...` | Convertit chaque image en JPEG, à côté de l'original |
-| `script03_thumbnail <image>...` | Crée pour chaque image une miniature JPEG de 128x128 au plus, nommée `<nom>.thumbnail` |
-| `script04_identify_images <image>...` | Identifie des images par leur contenu (format, taille, type de pixels après décodage) et signale les fichiers non reconnus |
-| `script05_captcha_gen [sortie] [police.ttf]` | Génère un captcha de 6 caractères au hasard (`captcha.png` et la police système DejaVu Sans Bold par défaut) |
+| `script01_image_info <image>` | Affiche le format, la taille et le type de pixels d'une image (après décodage, sauf pour TIFF, PNM, TGA et EXR), puis l'ouvre dans la visionneuse du système (`xdg-open`) |
+| `script02_convert_jpeg <image>...` | Convertit chaque image en JPEG, dans un fichier `.jpg` du même nom, remplacé s'il existe. Un fichier déjà nommé `.jpg` est ignoré |
+| `script03_thumbnail <image>...` | Crée pour chaque image une miniature JPEG de 128x128 au plus, nommée `<nom>.thumbnail` et remplacée si elle existe |
+| `script04_identify_images <image>...` | Identifie des images par leur contenu : format, taille et type de pixels (après décodage, sauf pour TIFF, PNM, TGA et EXR). Signale les fichiers non reconnus |
+| `script05_captcha_gen [sortie] [police.ttf]` | Génère un captcha de 6 caractères au hasard (`captcha.png` et `/usr/share/fonts/TTF/DejaVuSans-Bold.ttf` par défaut) |
 
 > Utilise la crate `image`, qui lit les formats courants, mais moins que PIL/Pillow.
 
@@ -163,12 +163,12 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 #### Cryptographie
 | Outil et arguments | Description |
 |---|---|
-| `script01_rot13_scanner [dossier]` | Repère les fichiers `.txt` dont plus de la moitié des mots, une fois décodés en ROT13, figurent dans le fichier `dictionnaire` du dossier courant |
+| `script01_rot13_scanner [dossier]` | Repère les fichiers dont le nom contient `.txt` (`note.txt.bak` compris) et dont plus de la moitié des mots, une fois décodés en ROT13, figurent dans le fichier `dictionnaire` du dossier courant |
 | `script02_rot13_encode [texte]` | Chiffre ou déchiffre un texte en ROT13 |
 | `script03_base64_decode` | Décode une ligne de Base64 lue sur l'entrée standard |
 | `script04_base64_file` | Encode puis décode en Base64 le texte fixe « Editions ENI », en écrasant `out.txt`, `out.b64` et `out_decoded.txt` |
 | `script05_base64_gif <image.gif>` | Encode une image GIF en Base64 |
-| `script06_des_bruteforce <chiffré en base64>` | Essaie sur un message chiffré en DES (ECB) les clés listées dans le fichier `keys.txt` du dossier courant |
+| `script06_des_bruteforce <chiffré en base64>` | Essaie sur un message chiffré en DES (ECB) les clés listées dans le fichier `keys.txt` du dossier courant, et affiche les résultats faits à plus de 90 % de lettres sans accent, de chiffres et de blancs |
 | `script07_hash_scanner <dossier>` | Demande à hash.cymru.com si l'empreinte MD5 de chaque fichier est celle d'un logiciel malveillant. **Les empreintes sont envoyées en clair à ce service tiers** |
 | `script08_md5_hash [texte]` | Calcule l'empreinte MD5 d'un texte |
 
@@ -177,7 +177,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 |---|---|
 | `script09_mp3_metadata <fichier.mp3>` | Affiche l'artiste, l'album, le titre et l'année d'un MP3 (ID3v2, sinon ID3v1) |
 | `script10_exif_reader <image>` | Affiche les champs EXIF d'une image JPEG, TIFF, PNG ou WebP |
-| `script11_pdf_metadata [dossier]` | Cherche les PDF de plus de 5 pages dont l'auteur contient « ENI » et signale ceux qu'il n'a pas pu lire |
+| `script11_pdf_metadata [dossier]` | Cherche, parmi les fichiers dont le nom contient `.pdf` en minuscules, ceux de plus de 5 pages dont l'auteur contient « ENI », et signale ceux qu'il n'a pas pu lire |
 
 #### Recherche et extraction
 | Outil et arguments | Description |
@@ -222,7 +222,8 @@ Sous Linux, il faut les en-têtes d'OpenSSL et `pkg-config`. La compilation de l
 ## Tests
 
 ```bash
-# Tous les outils
+# Tous les outils. Les ports 5555 (exo07 à exo09) et 1338 (exo10) doivent être libres :
+# deux suites ne peuvent donc pas tourner en même temps
 cargo test --workspace
 
 # Outils Windows, depuis Linux avec mingw-w64 et Wine
