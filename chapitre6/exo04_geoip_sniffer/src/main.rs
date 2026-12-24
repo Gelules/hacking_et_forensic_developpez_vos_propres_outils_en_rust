@@ -6,6 +6,7 @@ use pnet::packet::ethernet::{EtherTypes, EthernetPacket};
 use pnet::packet::ipv4::Ipv4Packet;
 use std::env;
 use std::error::Error;
+use std::fs;
 use std::io::{self, Write};
 use std::net::Ipv4Addr;
 
@@ -25,13 +26,20 @@ fn pays(base: &Reader<Vec<u8>>, ip: Ipv4Addr) -> Result<&str, MaxMindDbError> {
     Ok(base.lookup(ip.into())?.decode_path(&path!["country", "iso_code"])?.unwrap_or("??"))
 }
 
-/// `sans_ethernet` : sur une liaison point à point (VPN, PPP), la trame commence par l'en-tête IP.
+/// Vrai si les trames de cette interface commencent par l'en-tête IP : VPN, PPP, IPsec.
+fn sans_ethernet(iface: &NetworkInterface) -> bool {
+    // Type de liaison selon Linux : 1 pour Ethernet, 772 pour la boucle locale. Ailleurs, le drapeau doit suffire.
+    let genre = fs::read_to_string(format!("/sys/class/net/{}/type", iface.name));
+    genre.map_or(iface.is_point_to_point(), |genre| !matches!(genre.trim(), "1" | "772"))
+}
+
 fn ecouter(
     rx: &mut dyn DataLinkReceiver,
-    sans_ethernet: bool,
+    iface: &NetworkInterface,
     base: &Reader<Vec<u8>>,
     sortie: &mut impl Write,
 ) -> Result<(), Box<dyn Error>> {
+    let sans_ethernet = sans_ethernet(iface);
     loop {
         let trame = rx.next()?;
         let paquet = if sans_ethernet {
@@ -72,7 +80,7 @@ fn main() {
     };
 
     eprintln!("Capture sur {}, Ctrl-C pour arrêter…", iface.name);
-    if let Err(e) = ecouter(&mut *rx, iface.is_point_to_point(), &base, &mut io::stdout()) {
+    if let Err(e) = ecouter(&mut *rx, &iface, &base, &mut io::stdout()) {
         eprintln!("Capture interrompue sur {} (interface éteinte ?): {e}", iface.name);
         std::process::exit(1);
     }
@@ -128,11 +136,15 @@ mod tests {
         }
     }
 
+    /// Drapeau d'une liaison point à point.
+    const POINT_A_POINT: u32 = 0x10;
+
     #[track_caller]
-    fn verifie(trames: Vec<Vec<u8>>, sans_ethernet: bool, base: Vec<u8>, affiche: &str, erreur: &str) {
+    fn verifie(trames: Vec<Vec<u8>>, (nom, flags): (&str, u32), base: Vec<u8>, affiche: &str, erreur: &str) {
         let mut rx = FauxReseau { trames: trames.into_iter(), courante: Vec::new() };
+        let iface = NetworkInterface { name: nom.into(), description: String::new(), index: 0, mac: None, ips: Vec::new(), flags };
         let mut sortie = Vec::new();
-        let resultat = ecouter(&mut rx, sans_ethernet, &Reader::from_source(base).unwrap(), &mut sortie);
+        let resultat = ecouter(&mut rx, &iface, &Reader::from_source(base).unwrap(), &mut sortie);
         assert_eq!(String::from_utf8(sortie).unwrap(), affiche);
         let e = resultat.unwrap_err().to_string();
         assert!(e.contains(erreur), "{e}");
@@ -148,14 +160,21 @@ mod tests {
             ethernet([8, 0], vec![0x45; 19]),
             ethernet([8, 0], ipv4([192, 168, 0, 1], [127, 255, 255, 255])),
         ];
-        verifie(trames, false, base(), "FR>>DE\n??>>FR\n", "network down");
+        verifie(trames, ("absente", 0), base(), "FR>>DE\n??>>FR\n", "network down");
     }
 
     #[test]
-    fn liaison_point_a_point_sans_en_tete_ethernet() {
+    #[cfg(target_os = "linux")]
+    fn type_de_liaison_donne_par_linux() {
+        // « lo » a un en-tête Ethernet, quoi que dise ici son drapeau.
+        verifie(vec![ethernet([8, 0], ipv4([1, 2, 3, 4], [130, 0, 0, 1]))], ("lo", POINT_A_POINT), base(), "FR>>DE\n", "network down");
+    }
+
+    #[test]
+    fn tunnel_sans_en_tete_ethernet() {
         let mut ipv6 = ipv4([1, 1, 1, 1], [1, 1, 1, 1]);
         ipv6[0] = 0x60;
-        verifie(vec![ipv6, ipv4([1, 2, 3, 4], [130, 0, 0, 1])], true, base(), "FR>>DE\n", "network down");
+        verifie(vec![ipv6, ipv4([1, 2, 3, 4], [130, 0, 0, 1])], ("absente", POINT_A_POINT), base(), "FR>>DE\n", "network down");
     }
 
     #[test]
@@ -164,6 +183,6 @@ mod tests {
         let mut abimee = base();
         let position = abimee.windows(3).position(|o| o == b"\x42FR").unwrap();
         abimee[position] = 0xa2;
-        verifie(vec![ethernet([8, 0], ipv4([1, 2, 3, 4], [130, 0, 0, 1]))], false, abimee, "", "string");
+        verifie(vec![ethernet([8, 0], ipv4([1, 2, 3, 4], [130, 0, 0, 1]))], ("absente", 0), abimee, "", "string");
     }
 }

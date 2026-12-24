@@ -200,7 +200,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `exo01_shift_decrypt [texte]` | Décrypte un texte chiffré par décalage de deux lettres (par défaut, le texte de l'exercice du livre) |
 | `exo02_ocr_rare_letters <fichier>` | Affiche les caractères qui n'apparaissent qu'une seule fois dans un fichier texte (ceux de `ocr.txt`, le fichier de l'exercice fourni avec l'outil, forment un mot) |
 | `exo03_zip_chase <archive.zip> [index_depart]` | Suit les numéros d'un fichier à l'autre dans un zip et met bout à bout les commentaires des fichiers rencontrés (ceux de `channel.zip`, l'archive de l'exercice fournie avec l'outil, dessinent un mot) |
-| `exo04_geoip_sniffer <interface> <GeoLite2-Country.mmdb>` | Affiche le code du pays source et du pays cible de chaque paquet IPv4 qui passe sur une interface, `??` pour une adresse absente de la base. Nécessite root et une base [GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/), gratuite sur inscription |
+| `exo04_geoip_sniffer <interface> <GeoLite2-Country.mmdb>` | Affiche le code du pays source et du pays cible de chaque paquet IPv4 qui passe sur une interface, `??` pour une adresse sans pays dans la base. Nécessite root et une base [GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/), gratuite sur inscription |
 
 #### Stéganographie
 | Outil et arguments | Description |
