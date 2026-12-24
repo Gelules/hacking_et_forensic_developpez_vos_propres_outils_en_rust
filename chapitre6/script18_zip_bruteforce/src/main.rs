@@ -17,7 +17,7 @@ fn main() {
         eprintln!("{}: {e}", args[1].display());
         std::process::exit(1);
     });
-    // En clair ou vide, une entrée s'ouvrirait avec n'importe quel mot.
+    // En clair, une entrée s'ouvre avec n'importe quel mot ; vide, son CRC n'écarte pas un mauvais mot.
     let cible = (0..archive.len()).find(|&i| archive.by_index_raw(i).is_ok_and(|e| e.encrypted() && e.size() > 0));
     let Some(cible) = cible else {
         eprintln!("{}: aucune entrée chiffrée et non vide", args[1].display());
