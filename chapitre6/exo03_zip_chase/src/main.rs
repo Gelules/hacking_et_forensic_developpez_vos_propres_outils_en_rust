@@ -22,7 +22,8 @@ fn main() {
         let mut data = Vec::new();
         let lecture = archive.by_name(&name).and_then(|mut entry| {
             entry.read_to_end(&mut data)?;
-            comments.push_str(entry.comment());
+            // Bien des outils, dont `zip -c`, écrivent de l'UTF-8 sans l'indiquer : la crate le lit en CP437.
+            comments.push_str(std::str::from_utf8(entry.comment_raw()).unwrap_or(entry.comment()));
             Ok(())
         });
         if let Err(e) = lecture { break Err(format!("{name}: {e}")); }
@@ -31,7 +32,7 @@ fn main() {
         println!();
 
         idx = data.iter().filter(|b| b.is_ascii_digit()).map(|&b| b as char).collect();
-        if idx.len() <= 1 { break Ok(()); }
+        if idx.is_empty() { break Ok(()); }
     };
     // Même quand la chaîne est coupée, les commentaires déjà réunis peuvent suffire.
     println!("{comments}");

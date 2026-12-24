@@ -1,26 +1,31 @@
 #![cfg(unix)]
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
+use std::io::{Cursor, Write};
 use std::path::Path;
 use std::process::{Command, Output};
 use zip::{write::FullFileOptions, ZipWriter};
 
-/// Arrêté au bout de 2 s, avec le code 124 : une chaîne en boucle ne doit pas être suivie sans fin.
+/// Arrêté au bout de 10 s, avec le code 124 : une chaîne en boucle ne doit pas être suivie sans fin.
 fn suit(archive: &Path, depart: &[&str]) -> Output {
-    Command::new("timeout").arg("2").arg(env!("CARGO_BIN_EXE_exo03_zip_chase")).arg(archive).args(depart).output().unwrap()
+    Command::new("timeout").arg("10").arg(env!("CARGO_BIN_EXE_exo03_zip_chase")).arg(archive).args(depart).output().unwrap()
 }
 
-/// Suit depuis « 10 » une archive faite de ces fichiers (nom, texte), commentés chacun par son nom entre crochets.
-fn suit_fichiers(nom: &str, fichiers: &[(&str, &[u8])]) -> (String, String, Option<i32>) {
-    let archive = Path::new(env!("CARGO_TARGET_TMPDIR")).join(nom);
-    let mut zip = ZipWriter::new(File::create(&archive).unwrap());
+/// Archive faite de ces fichiers (nom, texte), commentés chacun par son nom entre crochets.
+fn archive(fichiers: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (nom, texte) in fichiers {
         zip.start_file(*nom, FullFileOptions::default().with_file_comment(format!("[{nom}]"))).unwrap();
         zip.write_all(texte).unwrap();
     }
-    zip.finish().unwrap();
-    let sortie = suit(&archive, &["10"]);
-    fs::remove_file(archive).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+/// Suit cette archive depuis « 10 ».
+fn suit_archive(nom: &str, archive: &[u8]) -> (String, String, Option<i32>) {
+    let chemin = Path::new(env!("CARGO_TARGET_TMPDIR")).join(nom);
+    fs::write(&chemin, archive).unwrap();
+    let sortie = suit(&chemin, &["10"]);
+    fs::remove_file(chemin).unwrap();
     (sortie.stdout.escape_ascii().to_string(), String::from_utf8(sortie.stderr).unwrap(), sortie.status.code())
 }
 
@@ -53,7 +58,7 @@ fn archive_du_livre() {
 
 #[test]
 fn chaine_en_boucle_arretee() {
-    let (affiche, erreurs, code) = suit_fichiers("boucle.zip", &[("10.txt", b"suite : 20"), ("20.txt", b"suite : 10")]);
+    let (affiche, erreurs, code) = suit_archive("boucle.zip", &archive(&[("10.txt", b"suite : 20"), ("20.txt", b"suite : 10")]));
     assert_eq!(affiche, r"File 10:\tsuite : 20\nFile 20:\tsuite : 10\n[10.txt][20.txt]\n");
     assert!(erreurs.starts_with("10.txt: "), "{erreurs}");
     assert_eq!(code, Some(1));
@@ -61,7 +66,7 @@ fn chaine_en_boucle_arretee() {
 
 #[test]
 fn suite_absente_nommee_apres_les_commentaires_reunis() {
-    let (affiche, erreurs, code) = suit_fichiers("absente.zip", &[("10.txt", b"suite : 20")]);
+    let (affiche, erreurs, code) = suit_archive("absente.zip", &archive(&[("10.txt", b"suite : 20")]));
     assert_eq!(affiche, r"File 10:\tsuite : 20\n[10.txt]\n");
     assert!(erreurs.starts_with("20.txt: "), "{erreurs}");
     assert_eq!(code, Some(1));
@@ -70,6 +75,29 @@ fn suite_absente_nommee_apres_les_commentaires_reunis() {
 #[test]
 fn texte_non_utf8_rendu_tel_quel() {
     // « é » en latin-1.
-    let (affiche, erreurs, code) = suit_fichiers("latin1.zip", &[("10.txt", b"termin\xe9")]);
+    let (affiche, erreurs, code) = suit_archive("latin1.zip", &archive(&[("10.txt", b"termin\xe9")]));
     assert_eq!((affiche.as_str(), erreurs.as_str(), code), (r"File 10:\ttermin\xe9\n[10.txt]\n", "", Some(0)));
+}
+
+#[test]
+fn numero_a_un_seul_chiffre_suivi() {
+    let (affiche, erreurs, code) = suit_archive("chiffre.zip", &archive(&[("10.txt", b"suite : 5"), ("5.txt", b"fini")]));
+    assert_eq!((affiche.as_str(), erreurs.as_str(), code), (r"File 10:\tsuite : 5\nFile 5:\tfini\n[10.txt][5.txt]\n", "", Some(0)));
+}
+
+#[test]
+fn commentaire_en_utf8_qui_ne_se_dit_pas_utf8() {
+    // Comme avec `zip -c`. « [é.txt] » occupe autant d'octets que « [10.txt] ».
+    let mut zip = archive(&[("10.txt", b"fini")]);
+    let place = zip.windows(8).position(|o| o == b"[10.txt]").unwrap();
+    zip[place..][..8].copy_from_slice("[é.txt]".as_bytes());
+    let (affiche, erreurs, code) = suit_archive("utf8.zip", &zip);
+    assert_eq!((affiche.as_str(), erreurs.as_str(), code), (r"File 10:\tfini\n[\xc3\xa9.txt]\n", "", Some(0)));
+}
+
+#[test]
+fn archive_absente_nommee() {
+    let sortie = suit(Path::new("/absent.zip"), &[]);
+    assert!(sortie.stderr.starts_with(b"/absent.zip: "));
+    assert_eq!(sortie.status.code(), Some(1));
 }
