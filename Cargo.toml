@@ -91,4 +91,10 @@ members = [
     "chapitre6/exo01_shift_decrypt",
     "chapitre6/exo02_ocr_rare_letters",
     "chapitre6/exo03_zip_chase",
+    "chapitre6/exo04_geoip_sniffer",
+    "chapitre6/script20_photo_dates",
+    "chapitre2/exo04_rogue_ap_detect",
+    "chapitre2/exo05_ipv6_neighbor_spoof",
+    "chapitre4/exo05_http_fuzzer",
+    "chapitre4/exo06_ftp_fuzzer",
 ]

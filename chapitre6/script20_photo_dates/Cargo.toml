@@ -1,0 +1,8 @@
+[package]
+name = "script20_photo_dates"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+kamadak-exif = "0.6"
+walkdir = "2"

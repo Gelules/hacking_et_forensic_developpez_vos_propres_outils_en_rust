@@ -1,0 +1,4 @@
+[package]
+name = "exo05_http_fuzzer"
+version = "0.1.0"
+edition = "2021"

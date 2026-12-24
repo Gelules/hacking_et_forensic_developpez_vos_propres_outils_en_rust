@@ -1,0 +1,8 @@
+[package]
+name = "exo04_geoip_sniffer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pnet = "0.35"
+maxminddb = "0.24"
