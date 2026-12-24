@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -98,10 +98,15 @@ fn download_dir(ftp: &mut FtpStream, remote: &str, local: &Path) -> Result<bool,
     fs::create_dir_all(local)?;
     let parent = remote.trim_end_matches('/');
     let mut complete = true;
-    let mut seen = HashSet::new();
+    let mut seen = HashMap::new();
     for line in ftp.list(None)? {
-        // Un nom déjà vu dans cette liste est un nom mal coupé : la ligne compte comme non reconnue.
-        match parse(&line).filter(|(_, name)| seen.insert(name.to_string())) {
+        let entry = parse(&line);
+        // Deux fois le même nom : l'un des deux est mal coupé, sans qu'on sache lequel. Les deux lignes sont signalées.
+        let twin = entry.and_then(|(_, name)| seen.insert(name.to_string(), line.clone()));
+        if let Some(twin) = &twin {
+            eprintln!("Ligne de liste non reconnue: {}", shown(twin));
+        }
+        match entry.filter(|_| twin.is_none()) {
             Some((_, "." | "..")) => {}
             Some(('d', name)) => {
                 complete &= download_dir(ftp, &format!("{parent}/{name}"), &local.join(local_name(name)?))?

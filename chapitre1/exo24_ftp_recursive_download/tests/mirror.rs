@@ -313,11 +313,12 @@ fn refused_subfolder_is_an_error() {
 #[test]
 fn name_cut_to_that_of_another_file_is_an_error() {
     // En polonais, ls date un vieux fichier « 2003-03-20 » : c'est « 2024 » qui passe pour l'année.
+    // Dans l'ordre de ls, le nom mal coupé vient en premier.
     const TREE: Tree = &[
         (
             "/pub/",
-            "-rw-r--r-- 1 ftp ftp 5 20 mar 10:18 c.txt\r\n\
-             -rw-r--r-- 1 ftp ftp 5 2003-03-20  bilan 2024 c.txt\r\n",
+            "-rw-r--r-- 1 ftp ftp 5 2003-03-20  bilan 2024 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 03-20 10:18 c.txt\r\n",
         ),
         ("/pub/c.txt", "zero"),
         ("/pub/bilan 2024 c.txt", "bilan"),
