@@ -16,11 +16,12 @@ fn verifie(path: &Path, service: &str, sortie: &mut impl Write) -> io::Result<()
     stream.write_all(format!("{hash}\r\n").as_bytes())?;
     let mut response = String::new();
     stream.read_to_string(&mut response)?;
-    // Un verdict répète l'empreinte, puis donne un horodatage et un taux de détection, ou NO_DATA.
+    // Un verdict répète l'empreinte, puis donne un horodatage et un taux de détection, ou NO_DATA, daté ou non.
     let verdict = response.lines().find(|l| l.starts_with(&hash)).unwrap_or_default();
     match verdict.split_whitespace().collect::<Vec<_>>()[..] {
-        [_, _, "NO_DATA"] => {}
-        [_, _, taux] if taux.parse::<u8>().is_ok() => affiche(b"<INFECTED>:"),
+        [_, "NO_DATA"] => {}
+        [_, date, "NO_DATA"] if date.parse::<u64>().is_ok() => {}
+        [_, date, taux] if date.parse::<u64>().is_ok() && taux.parse::<u8>().is_ok() => affiche(b"<INFECTED>:"),
         _ => return Err(io::Error::other(format!("réponse inexploitable {response:?}"))),
     }
     Ok(())
@@ -105,6 +106,8 @@ mod tests {
             ("vide", (|_| String::new()) as fn(&str) -> String),
             ("message d'erreur", |_| "Error: too many queries, try again later\n".into()),
             ("erreur citant l'empreinte", |hash| format!("Error: {hash} 42\n")),
+            ("erreur commençant par l'empreinte", |hash| format!("{hash}: error 42\n")),
+            ("erreur finissant par NO_DATA", |hash| format!("{hash}: error NO_DATA\n")),
             ("coupée après l'horodatage", |hash| format!("{hash} 1258054790 ")),
             ("coupée dans NO_DATA", |hash| format!("{hash} 1258054790 NO_DA")),
         ] {
@@ -114,11 +117,22 @@ mod tests {
     }
 
     #[test]
-    fn ce_qui_n_est_pas_verifie_est_signale() {
-        // Lu comme un fichier, /dev/null serait vide : il y aurait une demande.
+    fn no_data_sans_horodatage_est_un_verdict() {
+        let resultat = scanne("court", |hash| format!("{hash} NO_DATA\n"), |dir| fs::write(dir.join("a.txt"), "a").unwrap());
+        assert_eq!(resultat, (vec!["demande pour a.txt".into()], true));
+    }
+
+    #[test]
+    fn ce_qui_n_est_pas_verifie_est_signale_et_le_reste_est_demande() {
+        // Lu comme un fichier, /dev/null serait vide : il y aurait une demande de plus.
         for cible in ["absent", "/dev/null"] {
-            let resultat = scanne("illisible", verdict, |dir| symlink(cible, dir.join("sous/lien")).unwrap());
-            assert_eq!(resultat, (vec![], false), "{cible}");
+            // Quel que soit l'ordre de lecture, un des deux dossiers est lu après un premier lien.
+            let resultat = scanne("illisible", verdict, |dir| for sous in ["sous", "sous2"] {
+                fs::create_dir_all(dir.join(sous)).unwrap();
+                symlink(cible, dir.join(sous).join("lien")).unwrap();
+                fs::write(dir.join(sous).join("a.txt"), "a").unwrap();
+            });
+            assert_eq!(resultat, (vec!["demande pour sous/a.txt".into(), "demande pour sous2/a.txt".into()], false), "{cible}");
         }
     }
 }
