@@ -96,7 +96,7 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO et répo
 | `exo48_postgres_batch [dsn]` | Remplace le contenu de la table par quatre lignes, dans une transaction |
 | `exo49_postgres_fetchall [dsn]` | Affiche toutes les lignes de la table |
 
-`url` vaut `mysql://root:@127.0.0.1/python_db` par défaut, et `dsn` `"host=localhost user=postgres dbname=python_db"`. Dans `url`, `localhost` désigne toujours 127.0.0.1 : un serveur en IPv6 seul s'écrit `[::1]`. Les connexions ne sont pas chiffrées.
+`url` vaut `mysql://root:@127.0.0.1/python_db` par défaut, et `dsn` `"host=localhost user=postgres dbname=python_db"`. Dans `url`, `localhost` désigne toujours 127.0.0.1 : un serveur en IPv6 seul s'écrit `[::1]`. La base `python_db` et, pour MySQL, sa table `USER` (p. 73 du livre) doivent déjà exister. Les connexions ne sont pas chiffrées.
 
 #### Travaux pratiques
 | Outil et arguments | Description |
@@ -112,7 +112,7 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO et répo
 | Outil et arguments | Description |
 |---|---|
 | `exo01_icmp_send <hôte>` | Envoie un echo request ICMP en IPv4, sans attendre la réponse |
-| `exo02_covert_channel <interface> <ip source>` | Affiche le message qu'une machine cache dans l'identifiant IP de ses paquets ICMP, jusqu'au paquet de TTL supérieur à 230 |
+| `exo02_covert_channel <interface> <ip source>` | Affiche le message qu'une machine cache dans l'identifiant IP de ses paquets ICMP, jusqu'au paquet de TTL supérieur à 230. Un paquet dont l'identifiant dépasse 255 est ignoré, même celui de fin |
 | `exo03_ip_spoof <interface> <ip usurpée> <ip cible> <port> <mac>` | Envoie un paquet TCP SYN avec une adresse source usurpée. `mac` est celle de la cible, ou celle du routeur si la cible est sur un autre réseau |
 | `exo04_rogue_ap_detect <interface> [délai_s]` | Demande une adresse en DHCP et affiche l'adresse MAC et IP de chaque serveur qui répond dans le délai (10 s par défaut). Un serveur inconnu trahit un routeur ou un point d'accès indésirable ; un point d'accès qui ne distribue pas d'adresses n'est pas détecté |
 | `exo05_ipv6_neighbor_spoof <interface> <mac_cible> <ipv6_usurpée> <ipv6_cible> <mac_annoncée> [intervalle_s]` | Annonce à une machine, toutes les 5 s par défaut, une fausse adresse MAC pour l'adresse IPv6 d'une autre machine (Neighbor Advertisement). Comme dans le livre, l'annonce dit que cette adresse n'est pas un routeur : usurper le routeur peut couper la route par défaut de la cible au lieu de détourner son trafic |
@@ -137,7 +137,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 
 `<adresse>` vaut `<dll>!<fonction>`, par exemple `msvcrt.dll!printf`, ou `0x<hexadécimal>`.
 
-> Windows uniquement. Ailleurs, l'outil compile et affiche un message. Les points d'arrêt demandent une cible 64 bits. Utilise la crate `windows`. Testé sous Wine, pas sous un vrai Windows.
+> Windows uniquement. Ailleurs, l'outil compile et affiche un message. Les points d'arrêt demandent une cible 64 bits ; pour une cible 32 bits, les registres affichés peuvent être faux. Utilise la crate `windows`. Testé sous Wine, pas sous un vrai Windows.
 
 ### Chapitre 4 - Fuzzing
 
@@ -172,7 +172,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `script03_base64_decode` | Décode une ligne de Base64 lue sur l'entrée standard |
 | `script04_base64_file` | Encode puis décode en Base64 le texte fixe « Editions ENI », en écrasant `out.txt`, `out.b64` et `out_decoded.txt` |
 | `script05_base64_gif <image.gif>` | Encode une image GIF en Base64 |
-| `script06_des_bruteforce <chiffré en base64>` | Essaie sur un message chiffré en DES (ECB) les clés listées dans le fichier `keys.txt` du dossier courant, et affiche les résultats faits à plus de 90 % de lettres sans accent, de chiffres et de blancs |
+| `script06_des_bruteforce <chiffré en base64>` | Essaie sur un message chiffré en DES (ECB) les clés du fichier `keys.txt` du dossier courant (les 8 premiers octets de chaque ligne, tels quels), et affiche les résultats faits à plus de 90 % de lettres sans accent, de chiffres et de blancs |
 | `script07_hash_scanner <dossier>` | Demande à hash.cymru.com si l'empreinte MD5 de chaque fichier est celle d'un logiciel malveillant. **Les empreintes sont envoyées en clair à ce service tiers** |
 | `script08_md5_hash [texte]` | Calcule l'empreinte MD5 d'un texte |
 
@@ -187,7 +187,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 #### Recherche et extraction
 | Outil et arguments | Description |
 |---|---|
-| `script12_email_extractor <fichier>...` | Extrait les adresses email de fichiers texte ou binaires, sans doublon |
+| `script12_email_extractor <fichier>...` | Extrait les adresses email de fichiers texte ou binaires, sans doublon. Celles d'un contenu compressé (`.docx`, `.odt`, PDF) ou écrit en UTF-16 ne sont pas vues |
 | `script13_pop3_search <serveur[:port]> <user> <pass> <mots.txt>` | Affiche les sujets d'une boîte POP3 sur TLS qui contiennent un des mots d'un fichier. Le certificat est vérifié ; un certificat autosigné se désigne par la variable `SSL_CERT_FILE` |
 | `script16_file_walker [dossier] [motifs]...` | Liste les fichiers d'une arborescence dont le nom correspond à des motifs (`'*.py;*.htm;*.html'` par défaut) |
 | `script17_zip_reader <archive.zip>` | Affiche le nom, la taille et le contenu de chaque fichier d'une archive, sans l'extraire sur le disque |
@@ -197,7 +197,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 #### Applications (p. 242-243)
 | Outil et arguments | Description |
 |---|---|
-| `exo01_shift_decrypt [texte]` | Décrypte un texte chiffré par décalage de deux lettres (par défaut, le texte de l'exercice du livre) |
+| `exo01_shift_decrypt [texte]` | Décrypte un texte dont les minuscules sont décalées de deux lettres (par défaut, le texte de l'exercice du livre) |
 | `exo02_ocr_rare_letters <fichier>` | Affiche les caractères qui n'apparaissent qu'une seule fois dans un fichier texte (ceux de `ocr.txt`, le fichier de l'exercice fourni avec l'outil, forment un mot) |
 | `exo03_zip_chase <archive.zip> [index_depart]` | Suit les numéros d'un fichier à l'autre dans un zip et met bout à bout les commentaires des fichiers rencontrés (ceux de `channel.zip`, l'archive de l'exercice fournie avec l'outil, dessinent un mot) |
 | `exo04_geoip_sniffer <interface> <GeoLite2-Country.mmdb>` | Affiche le code du pays source et du pays cible de chaque paquet IPv4 qui passe sur une interface, `??` pour une adresse sans pays dans la base. Nécessite root et une base [GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/), gratuite sur inscription |
@@ -210,11 +210,13 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 
 ## Scripts non portés
 
-- **Chapitre 1** : mode d'envoi en masse (« mail bombing ») du TP mailer, `mail.sh`, extraits FTP (delete, rmd, mkd, rename), expressions régulières, BeautifulSoup (cellules de tableau), corps HTML (`chap1_exo29b.py`), XML, RSS et `fetchmany()`
+Deux des 17 exercices du livre n'ont pas d'outil : le hook SSL d'Internet Explorer (chapitre 3, p. 167) et la lecture de captcha (chapitre 5, p. 212). Manquent aussi :
+
+- **Chapitre 1** : mode d'envoi en masse (« mail bombing ») du TP mailer et fichier de log demandé par son énoncé, `mail.sh`, extraits FTP (delete, rmd, mkd, rename), expressions régulières, BeautifulSoup (cellules de tableau), corps HTML (`chap1_exo29b.py`), XML, RSS et `fetchmany()`
 - **Chapitre 2** : sessions interactives Scapy (construction de paquets, captures, traceroute, scans SYN, ACK, Xmas et IP, empoisonnement ARP, ping TCP d'un réseau, paquets malformés, IPv6), émetteur du canal caché, serveur d'essai de l'exercice IP spoofing
-- **Chapitre 3** : scripts d'exemple du débogueur (`printf_random.py`, `buffer_overflow.py`, `boucle_printf.py`, violations d'accès), snapshots, traqueur de fonctions dangereuses, hook SSL
-- **Chapitre 4** : fonction `fuzz()` de Scapy, reste de Sulley (entiers, données binaires et aléatoires, encodages, dépendances, sommes de contrôle, surveillance du réseau et du processus), envoi de courriel du fuzzer de fichiers
-- **Chapitre 5** : extraits PIL (découpe, rotation, filtres...), capture par webcam, lecture automatique de captcha
+- **Chapitre 3** : scripts d'exemple du débogueur (`printf_random.py`, `buffer_overflow.py`, `boucle_printf.py`, violations d'accès), snapshots, traqueur de fonctions dangereuses
+- **Chapitre 4** : fonction `fuzz()` de Scapy, reste de Sulley (entiers, tailles binaires, données binaires et aléatoires, valeurs ajoutées par fichier, encodages, dépendances, sommes de contrôle, legos, surveillance du réseau et du processus), envoi de courriel et détail des plantages (désassemblage, pile, SEH) du fuzzer de fichiers
+- **Chapitre 5** : extraits PIL (découpe, rotation, filtres...), capture par webcam
 - **Chapitre 6** : modification des étiquettes ID3, liste des trames ID3, macros VBA, lecture de documents Word, `oxygen.png`, module Volatility
 
 ## Compilation
@@ -230,7 +232,7 @@ cargo build --release -p tp1_port_scanner
 cargo run -p tp1_port_scanner -- 192.168.1.1
 ```
 
-Sous Linux, il faut les en-têtes d'OpenSSL et `pkg-config`. La compilation de l'ensemble n'a été vérifiée que sous Linux.
+Il faut Rust 1.89 ou plus récent et, sous Linux, les en-têtes d'OpenSSL et `pkg-config`. La compilation de l'ensemble n'a été vérifiée que sous Linux.
 
 ## Tests
 
