@@ -67,9 +67,12 @@ fn refused_or_cut_replies_are_failures() {
 
 #[test]
 fn silent_server_is_a_failure() {
-    let listener = TcpListener::bind("[::1]:0").unwrap();
-    let (host, stream) = connect("::1", listener.local_addr().unwrap().port()).unwrap();
-    assert_eq!(host, "::1");
+    // en IPv4 si la machine n'a pas IPv6
+    let listener = TcpListener::bind("[::1]:0").or_else(|_| TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = address.ip().to_string();
+    let (host, stream) = connect(&server, address.port()).unwrap();
+    assert_eq!(host, server);
     assert!(stream.read_timeout().unwrap().is_some());
     stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
     let error = Pop3::login(stream, "moi", "secret").err().unwrap();
