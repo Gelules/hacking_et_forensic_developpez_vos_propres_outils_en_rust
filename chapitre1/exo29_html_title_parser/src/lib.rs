@@ -23,6 +23,10 @@ pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     } else {
         std::fs::read(source)?
     };
+    // Rien ne la décompresse ici : elle passerait pour une page sans titre
+    if data.starts_with(b"\x1f\x8b") {
+        return Err("page compressée (gzip)".into());
+    }
     // La norme HTML veut la balise meta charset dans les 1024 premiers octets
     let head = Html::parse_document(&String::from_utf8_lossy(&data[..data.len().min(1024)]));
     let meta = head.select(&Selector::parse("meta").unwrap()).find_map(|tag| match tag.attr("charset") {
@@ -33,9 +37,11 @@ pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     let utf8 = (!data.is_ascii() && std::str::from_utf8(&data).is_ok()).then_some(UTF_8);
     // Une balise lisible octet par octet ne peut pas être en UTF-16, même si elle l'annonce
     let (text, _, malformed) = header.or(utf8).or(meta.map(Encoding::output_encoding)).unwrap_or(UTF_8).decode(&data);
-    // Page windows-1252 (latin-1) non annoncée : ses rares caractères valides sont fortuits, jamais « é » ni « ’ » (latin-1, ponctuation)
+    // Page windows-1252 (latin-1) non annoncée : ses rares caractères valides sont fortuits, comme « É» ».
+    // « é », « œ », « ’ » ou un emoji passent pour vrais : la page reste en UTF-8.
     let wrong = text.matches(char::REPLACEMENT_CHARACTER).count();
     let valid = text.chars().filter(|c| !c.is_ascii()).count() - wrong;
-    let latin1 = malformed && wrong > valid && !text.contains(|c| matches!(c, '\u{80}'..='\u{ff}' | '\u{2000}'..='\u{2fff}'));
+    let real = |c| matches!(c, '\u{80}'..='\u{ff}' | 'Œ' | 'œ' | '\u{2000}'..='\u{2fff}' | '\u{10000}'..);
+    let latin1 = malformed && wrong > valid && !text.contains(real);
     Ok(if latin1 { WINDOWS_1252.decode(&data).0 } else { text }.into_owned())
 }

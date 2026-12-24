@@ -67,7 +67,7 @@ fn des_octets_faux_ne_gatent_pas_une_page_utf8() {
     let page = b"<meta charset=utf-8><meta name=description content='coup\xc3'><title>L\xe2\x80\x99an</title>";
     assert_eq!(title_of_file("exo29_coupe.html", page), "Titre: L’an\n");
     // Commentaires des lecteurs en latin-1
-    for title in ["ÉTAT", "Bob’s Diner – Menu"] {
+    for title in ["ÉTAT", "Bob’s Diner – Menu", "Cœur", "Promo 🎉"] {
         let page = [format!("<title>{title}</title>").as_bytes(), b"\xe9 \xe9 \xe9"].concat();
         assert_eq!(title_of_file("exo29_mixte.html", &page), format!("Titre: {title}\n"));
     }
@@ -102,8 +102,12 @@ fn reconnait_une_page_utf8_mal_annoncee() {
 }
 
 #[test]
-fn signale_un_fichier_absent_et_une_erreur_http() {
-    for source in ["absent.html".to_string(), serve("404 Not Found", b"<title>Introuvable</title>")] {
+fn signale_un_fichier_absent_une_erreur_http_et_une_page_compressee() {
+    for source in [
+        "absent.html".to_string(),
+        serve("404 Not Found", b"<title>Introuvable</title>"),
+        serve("200 OK\r\nContent-Encoding: gzip", b"\x1f\x8b\x08"),
+    ] {
         let out = run(source);
         assert!(!out.status.success());
         assert!(out.stdout.is_empty());
