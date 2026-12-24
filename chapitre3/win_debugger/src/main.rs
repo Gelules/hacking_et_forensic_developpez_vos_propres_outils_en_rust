@@ -165,7 +165,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             println!("Process created: PID={}", pi.dwProcessId);
             println!("Thread ID: {}", pi.dwThreadId);
 
-            print_threads(pi.dwProcessId)?;
+            print_threads(pi.dwProcessId, enumerate_threads(pi.dwProcessId)?);
             Debugger::new(pi.dwProcessId, pi.hProcess, requested).debug_loop(true)?;
         }
         Ok(())
@@ -184,14 +184,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                 })
                 .map_err(|e| format!("Failed to attach to PID {pid}: {e}"))?;
             println!("Attached to PID {pid}");
-            print_threads(pid)?;
-
-            println!("Entrée ou Ctrl+C pour se détacher");
-            std::thread::spawn(|| {
-                if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
-                    let _ = detach(CTRL_C_EVENT);
-                }
-            });
             let mut debugger = Debugger::new(pid, process, requested);
             match debugger.debug_loop(false) {
                 Ok(true) => {
@@ -211,8 +203,8 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
         Ok(())
     }
 
-    unsafe fn print_threads(pid: u32) -> Result<()> {
-        for tid in enumerate_threads(pid)? {
+    unsafe fn print_threads(pid: u32, threads: impl IntoIterator<Item = u32>) {
+        for tid in threads {
             println!("  Thread ID: {tid} (owner PID: {pid})");
             match get_thread_context(tid, CONTEXT_FULL_AMD64) {
                 Ok((_, Context(context))) => {
@@ -227,7 +219,6 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                 Err(e) => eprintln!("    Registres illisibles : {e}"),
             }
         }
-        Ok(())
     }
 
     unsafe fn enumerate_threads(pid: u32) -> Result<Vec<u32>> {
@@ -290,6 +281,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
             let mut event: DEBUG_EVENT = mem::zeroed();
             let mut processes = 0;
             let mut timeout = INFINITE;
+            let mut printed = created;
             println!("Entering debug loop for PID {}...", self.pid);
 
             loop {
@@ -310,6 +302,16 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
                 match event.dwDebugEventCode {
                     EXCEPTION_DEBUG_EVENT => {
+                        // L'INT3 de l'attachement suit l'annonce de tous les threads
+                        if !mem::replace(&mut printed, true) {
+                            print_threads(self.pid, self.threads.iter().copied());
+                            println!("Entrée ou Ctrl+C pour se détacher");
+                            std::thread::spawn(|| {
+                                if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
+                                    let _ = detach(CTRL_C_EVENT);
+                                }
+                            });
+                        }
                         let record = &event.u.Exception.ExceptionRecord;
                         if !self.exception(ours, event.dwThreadId, record)? {
                             // Rendue à la cible, qui la traite ou se termine : acquittée, elle se répéterait sans fin

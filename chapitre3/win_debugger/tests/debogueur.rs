@@ -7,7 +7,7 @@ use std::ffi::{c_char, c_int};
 use std::io::{BufRead, BufReader, Lines, Read, Write};
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Barrier;
 use std::thread::{sleep, spawn, JoinHandle};
 use std::time::{Duration, Instant};
@@ -126,6 +126,23 @@ fn cible() {
             });
             attend(|| !debogueur_present());
             utilise_tout(printf, 0);
+            println!("cible : fin");
+        }
+        // Crée des threads sans cesse, avant même l'arrivée du débogueur
+        "fileuse" => {
+            affiche_les_adresses();
+            let fini = AtomicBool::new(false);
+            std::thread::scope(|threads| {
+                for _ in 0..8 {
+                    threads.spawn(|| {
+                        while !fini.load(Ordering::Relaxed) {
+                            spawn(|| ()).join().unwrap();
+                        }
+                    });
+                }
+                std::io::stdin().read_line(&mut String::new()).unwrap();
+                fini.store(true, Ordering::Relaxed);
+            });
             println!("cible : fin");
         }
         "abandonnée" => {
@@ -318,7 +335,7 @@ impl Cible {
     }
 
     fn finit(mut self) {
-        // « abandonnée » n'attend que cela
+        // « abandonnée » et « fileuse » n'attendent que cela
         drop(self.processus.stdin.take());
         self.affiche("cible : fin");
         assert!(self.processus.wait().unwrap().success());
@@ -551,6 +568,20 @@ fn une_sortie_fermee_detache_la_cible_et_retire_les_points_d_arret() {
         let processus = HANDLE(cible.processus.as_raw_handle());
         unsafe { DebugBreakProcess(processus) }.unwrap();
     });
+    cible.finit();
+}
+
+/// Lire les registres d'un thread que rien n'a encore annoncé bloque souvent wine.
+#[test]
+fn s_attache_a_une_cible_qui_cree_des_threads() {
+    let cible = Cible::lance("fileuse");
+    for _ in 0..10 {
+        let mut debogueur = cible.attache("");
+        entree(&cible, &mut debogueur);
+        let (sortie, erreurs, code) = termine(debogueur);
+        assert_eq!(code, 0, "{sortie}{erreurs}");
+        assert!(sortie.contains("RIP: 0x"), "{sortie}{erreurs}");
+    }
     cible.finit();
 }
 
