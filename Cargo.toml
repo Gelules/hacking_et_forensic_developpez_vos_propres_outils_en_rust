@@ -88,4 +88,7 @@ members = [
     "chapitre5/script03_thumbnail",
     "chapitre5/script04_identify_images",
     "chapitre5/script05_captcha_gen",
+    "chapitre6/exo01_shift_decrypt",
+    "chapitre6/exo02_ocr_rare_letters",
+    "chapitre6/exo03_zip_chase",
 ]

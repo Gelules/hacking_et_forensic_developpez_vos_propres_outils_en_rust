@@ -1,0 +1,4 @@
+[package]
+name = "exo02_ocr_rare_letters"
+version = "0.1.0"
+edition = "2021"

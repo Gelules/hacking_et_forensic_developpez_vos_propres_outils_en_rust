@@ -1,0 +1,7 @@
+[package]
+name = "exo03_zip_chase"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+zip = "9.10.1"
