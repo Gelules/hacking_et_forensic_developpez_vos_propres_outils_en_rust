@@ -13,6 +13,8 @@ fn main() {
     // ni base, ni requête (max_allowed_packet en évite une) : un compte restreint ou expiré n'y a pas droit
     let url = format!("mysql://root@{}/?prefer_socket=false&max_allowed_packet=16777216", args[1].display());
     let server = Opts::from_url(&url).expect("Serveur invalide");
+    // « root@hôte » ferait essayer le compte « root@root »
+    assert!(server.get_user() == Some("root"), "Serveur invalide: le compte est toujours root");
     // mysql n'essaie que la première adresse d'un nom, souvent ::1 pour localhost
     let host = match &*server.get_ip_or_hostname() { "localhost" => "127.0.0.1", host => host }.to_owned();
     let server = OptsBuilder::from_opts(server)

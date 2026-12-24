@@ -116,6 +116,13 @@ fn localhost_vise_ipv4() {
 }
 
 #[test]
+fn compte_refuse_devant_le_serveur() {
+    let (port, _) = faux_serveur("python");
+    let (sortie, _) = tp5(&format!("root@127.0.0.1:{port}"), b"python\n");
+    assert!(String::from_utf8_lossy(&sortie.stderr).contains("Serveur invalide"), "{sortie:?}");
+}
+
+#[test]
 fn rapport_avec_les_refus_et_la_duree() {
     let (port, _) = faux_serveur("python");
     let (_, rapport) = tp5(&format!("127.0.0.1:{port}"), b"faux\nautre\npython\n");
