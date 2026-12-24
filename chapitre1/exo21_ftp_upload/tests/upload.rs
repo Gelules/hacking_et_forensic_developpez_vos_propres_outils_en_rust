@@ -36,11 +36,12 @@ fn serve(ip: &'static str) -> (String, JoinHandle<Received>) {
                 // En IPv4 seulement. Comme derrière un NAT, rien n'écoute à l'adresse annoncée.
                 "PASV" if address.is_ipv4() => format!("227 mode passif (127,0,0,2,{},{})", port >> 8, port & 255),
                 "STOR" if command.ends_with("stdin") => "552 quota depasse".to_string(),
-                "STOR" if commands.contains(&"CWD plein".to_string()) => {
+                "STOR" if commands.iter().any(|c| c == "CWD plein" || c == "CWD coupe") => {
                     // Le refus arrive pendant l'envoi : la connexion se ferme sur des octets non lus.
                     client.get_mut().write_all(b"150 pret a recevoir\r\n").unwrap();
                     passive.accept().unwrap().0.read_exact(&mut [0]).unwrap();
-                    "552 quota depasse".to_string()
+                    let full = commands.contains(&"CWD plein".to_string());
+                    if full { "552 quota depasse" } else { "226 fini" }.to_string()
                 }
                 "STOR" => {
                     client.get_mut().write_all(b"150 pret a recevoir\r\n").unwrap();
@@ -150,6 +151,16 @@ fn refused_upload_is_an_error() {
     fs::File::create(&path).unwrap().set_len(64 << 20).unwrap();
     refused(path.to_str().unwrap());
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn upload_cut_by_the_server_is_an_error_even_if_confirmed() {
+    let (dir, _) = local_file("exo21-coupe");
+    let path = dir.join("image.bin");
+    fs::File::create(&path).unwrap().set_len(64 << 20).unwrap();
+    let output = upload(&[&serve("127.0.0.1").0, "ftp", "secret", path.to_str().unwrap(), "coupe"]);
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(output.unwrap().status.code(), Some(1));
 }
 
 #[cfg(unix)]
