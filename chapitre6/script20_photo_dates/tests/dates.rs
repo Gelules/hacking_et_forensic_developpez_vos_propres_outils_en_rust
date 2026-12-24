@@ -102,6 +102,11 @@ fn date_inconnue_ou_hors_du_bloc_exif() {
     let mut photo = jpeg(&[(MODIFICATION, "2012:03:03 03:03:03")]);
     photo[PREMIER_CHAMP..][..2].copy_from_slice(&NUMERISATION.to_le_bytes());
     fs::write(d.join("d.jpg"), photo).unwrap();
+    // Seule la vignette est datée : le lien vers le bloc EXIF devient celui vers son bloc à elle.
+    let mut photo = jpeg(&[(NUMERISATION, "2012:03:03 03:03:03")]);
+    photo[PREMIER_CHAMP..][..2].copy_from_slice(&0x100u16.to_le_bytes());
+    photo.copy_within(PREMIER_CHAMP + 8..PREMIER_CHAMP + 12, PREMIER_CHAMP + 12);
+    fs::write(d.join("e.jpg"), photo).unwrap();
     let attendu = "./a.jpg
   DateTimeOriginal: 2012-02-02 02:02:02
 ./b.jpg
@@ -110,6 +115,8 @@ fn date_inconnue_ou_hors_du_bloc_exif() {
   (pas de date)
 ./d.jpg
   DateTimeDigitized: 2012-03-03 03:03:03
+./e.jpg
+  (pas de date)
 ";
     assert_eq!(dates(&d), (attendu.into(), String::new(), Some(0)));
 }
@@ -128,6 +135,8 @@ fn fichier_illisible_nomme_sans_arreter_le_parcours() {
     fs::write(d.join("a.jpg"), "pas une image").unwrap();
     assert!(Command::new("mkfifo").arg(d.join("b.jpg")).status().unwrap().success());
     fs::write(d.join("c.jpg"), jpeg(&[(NUMERISATION, "2012:03:03 03:03:03")])).unwrap();
+    // Avant le sous-dossier fermé, qui donne lui aussi le code 1.
+    assert_eq!(dates(&d).2, Some(1));
     // Un sous-dossier fermé, puis un autre ; root ouvre quand même le premier.
     for sous in ["x", "y"] { fs::create_dir(d.join(sous)).unwrap(); }
     fs::copy(d.join("c.jpg"), d.join("y/z.jpg")).unwrap();
