@@ -77,7 +77,7 @@ async fn explorer(
         // Un échec en route ne compte pas si des enregistrements sont trouvés.
         if !trouves.is_empty() {
             echecs.clear();
-            // Une machine dont l'adresse est trouvée n'est pas un alias : l'échec de CNAME ne cache rien.
+            // L'échec de CNAME ne cache rien : la réponse à A donne l'adresse et l'éventuel alias.
             if types == [CNAME, A] {
                 manques.clear();
             }
