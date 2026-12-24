@@ -113,7 +113,12 @@ mod tests {
             let connus = zone.iter().filter(|r| r.name == *question.name());
             reponse.add_answers(connus.filter(|r| types.contains(&r.record_type())).cloned());
             reponse.add_query(question);
-            prise.send_to(&reponse.to_vec().unwrap(), client).unwrap();
+            let (prise, reponse) = (prise.try_clone().unwrap(), reponse.to_vec().unwrap());
+            let retard = Duration::from_millis(if nom == "lent.exemple.test." { 1100 } else { 0 });
+            thread::spawn(move || {
+                thread::sleep(retard);
+                prise.send_to(&reponse, client).unwrap();
+            });
         });
         port
     }
@@ -191,5 +196,13 @@ mod tests {
         let debut = Instant::now();
         reste_rendu("muet.exemple.test.", 9).await;
         assert!(debut.elapsed().as_secs() < 15);
+    }
+
+    /// À 1,1 s par réponse, les dix questions posées une par une prendraient 11 s.
+    #[tokio::test]
+    async fn serveur_lent() {
+        let debut = Instant::now();
+        reste_rendu("lent.exemple.test.", 0).await;
+        assert!(debut.elapsed().as_secs() < 5);
     }
 }

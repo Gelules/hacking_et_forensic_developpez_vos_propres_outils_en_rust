@@ -1,6 +1,5 @@
 use hickory_resolver::config::{NameServerConfig, ResolveHosts, ResolverConfig};
 use hickory_resolver::net::runtime::TokioRuntimeProvider;
-use hickory_resolver::net::NetError;
 use hickory_resolver::proto::rr::RecordType::{
     self, A, AAAA, CAA, CNAME, MX, NS, PTR, SOA, SRV, TXT,
 };
@@ -10,6 +9,7 @@ use hickory_resolver::TokioResolver;
 use std::collections::VecDeque;
 use std::env;
 use std::error::Error;
+use std::time::Instant;
 
 /// CNAME vient en premier : un alias n'a aucun autre enregistrement (RFC 1034, 3.6.2).
 /// A vient ensuite : le serveur qui échoue sur les deux et ne donne rien d'autre est écarté.
@@ -19,7 +19,7 @@ const TYPES: [RecordType; 10] = [CNAME, A, AAAA, SOA, NS, MX, PTR, SRV, TXT, CAA
 /// hickory, elle serait abandonnée au premier refus.
 /// Demande chaque type à part, car beaucoup de serveurs refusent ANY (RFC 8482), et l'un après
 /// l'autre : un serveur qui limite son débit perd une partie des questions posées ensemble.
-/// Après un silence, qui dure 5 s, les questions restantes partent quand même ensemble.
+/// Dès qu'une réponse tarde plus d'une seconde, les questions restantes partent quand même ensemble.
 /// Rend les enregistrements trouvés et les types restés sans réponse.
 async fn interroger(
     serveurs: &[NameServerConfig],
@@ -43,19 +43,18 @@ async fn interroger(
         let (mut trouves, mut echecs) = (Vec::new(), Vec::new());
         let mut posees = VecDeque::new();
         for (i, genre) in TYPES.iter().enumerate() {
+            let debut = Instant::now();
             let question = posees.pop_front().unwrap_or_else(|| poser(genre));
             match question.await? {
                 Ok(reponse) => trouves.extend_from_slice(reponse.answers()),
                 Err(e) if e.is_no_records_found() => {}
-                Err(e) => {
-                    echecs.push(format!("{genre}: {e}"));
-                    if matches!(e, NetError::Timeout) && posees.is_empty() {
-                        posees.extend(TYPES[i + 1..].iter().map(poser));
-                    }
-                }
+                Err(e) => echecs.push(format!("{genre}: {e}")),
             }
             if *genre == CNAME && !trouves.is_empty() {
                 break;
+            }
+            if posees.is_empty() && debut.elapsed().as_secs() >= 1 {
+                posees.extend(TYPES[i + 1..].iter().map(poser));
             }
         }
         if trouves.is_empty() && echecs.get(1).is_some_and(|echec| echec.starts_with("A: ")) {
@@ -117,7 +116,7 @@ mod tests {
     use hickory_resolver::proto::rr::rdata::TXT;
     use std::net::UdpSocket;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// Questions qui mettent les faux serveurs en panne.
     const PANNES: [(&str, RecordType); 5] = [
@@ -158,7 +157,12 @@ mod tests {
             let connus = zone.iter().filter(|r| r.name == *question.name());
             reponse.add_answers(connus.filter(|r| types.contains(&r.record_type())).cloned());
             reponse.add_query(question);
-            prise.send_to(&reponse.to_vec().unwrap(), client).unwrap();
+            let (prise, reponse) = (prise.try_clone().unwrap(), reponse.to_vec().unwrap());
+            let retard = Duration::from_millis(if nom == "lent.exemple.test." { 1100 } else { 0 });
+            thread::spawn(move || {
+                thread::sleep(retard);
+                prise.send_to(&reponse, client).unwrap();
+            });
         });
 
         let mut serveur = NameServerConfig::udp_and_tcp(adresse.ip());
@@ -192,6 +196,7 @@ mod tests {
             enregistrement("11.2.0.192.in-addr.arpa.", RecordType::PTR, "poste.test."),
             enregistrement("debit.exemple.test.", RecordType::TXT, "complet"),
             enregistrement("muet.exemple.test.", RecordType::TXT, "reste"),
+            enregistrement("lent.exemple.test.", RecordType::TXT, "tard"),
         ]
     }
 
@@ -263,6 +268,15 @@ mod tests {
         assert_eq!(lignes, [r#"TXT   "reste""#]);
         assert_eq!(echecs.len(), 9);
         assert!(debut.elapsed().as_secs() < 15);
+    }
+
+    /// À 1,1 s par réponse, les questions posées une par une aux deux serveurs prendraient 22 s.
+    #[tokio::test]
+    async fn serveur_lent() {
+        let debut = Instant::now();
+        let lent = lignes("lent.exemple.test.").await;
+        assert_eq!(lent, (vec![r#"TXT   "tard""#.into()], vec![]));
+        assert!(debut.elapsed().as_secs() < 10);
     }
 
     #[tokio::test]
