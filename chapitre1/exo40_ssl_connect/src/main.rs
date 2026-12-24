@@ -6,8 +6,8 @@ use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let host = std::env::args().nth(1).unwrap_or_else(|| "www.google.com".into());
-    let (name, port) = match host.split_once(':').map(|(name, port)| (name, port.parse())) {
-        Some((name, Ok(port))) => (name, port),
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) if !port.contains(':') => (name, port.parse().map_err(|_| "port invalide")?),
         _ => (host.as_str(), 443),
     };
     let stream = TcpStream::connect((name, port))?;

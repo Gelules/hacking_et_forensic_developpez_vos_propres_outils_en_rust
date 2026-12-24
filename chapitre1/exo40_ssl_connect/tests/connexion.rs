@@ -69,6 +69,12 @@ fn refuse_un_certificat_inconnu_ou_au_nom_d_un_autre_hote() {
 }
 
 #[test]
+fn signale_un_port_invalide() {
+    let out = Command::new(env!("CARGO_BIN_EXE_exo40_ssl_connect")).arg("127.0.0.1:99999").output().unwrap();
+    assert!(contains(&out.stderr, b"port invalide"), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
 fn signale_une_sortie_fermee() {
     for lines in [0, 1] {
         let mut tool = tool(&format!("exo40_ferme{lines}.pem"), "127.0.0.1", true);

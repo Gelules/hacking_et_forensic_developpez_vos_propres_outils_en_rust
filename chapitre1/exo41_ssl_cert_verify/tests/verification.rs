@@ -89,6 +89,14 @@ fn refuse_un_certificat_expire_d_un_autre_hote_ou_d_une_autre_autorite() {
 }
 
 #[test]
+fn signale_un_port_invalide() {
+    let cafile = Path::new(env!("CARGO_TARGET_TMPDIR")).join("exo41_port.pem");
+    std::fs::write(&cafile, authority("Autorité d'essai").pem()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_exo41_ssl_cert_verify")).arg(cafile).arg("127.0.0.1:99999").output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("port invalide"), "{out:?}");
+}
+
+#[test]
 fn signale_une_sortie_fermee() {
     // Dès le début, puis pendant la page, qui commence à la huitième ligne
     for lines in [0, 8] {
