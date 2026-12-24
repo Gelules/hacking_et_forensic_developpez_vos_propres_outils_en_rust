@@ -56,6 +56,12 @@ fn garde_les_accents_d_une_page_latin1() {
     assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html", LATIN1), "Titre: L’été\n");
     // Serveur qui annonce de l'UTF-8 pour toutes ses pages
     assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html; charset=UTF-8", LATIN1), "Titre: L’été\n");
+    // Jeux qui ne peuvent pas être le sien : l'UTF-16, et un ancien dont encoding_rs ferait un seul « \u{FFFD} »
+    assert_eq!(title_of_file("exo29_utf16.html", b"<meta charset=utf-16><title>\xe9t\xe9</title>"), "Titre: été\n");
+    let head = "200 OK\r\nContent-Type: text/html; charset=hz-gb-2312";
+    assert_eq!(title_of_url(head, b"<title>\xe9t\xe9</title>"), "Titre: été\n");
+    // Marque UTF-8 (BOM) d'un fragment inclus en tête
+    assert_eq!(title_of_file("exo29_bom.html", &[b"\xef\xbb\xbf", LATIN1].concat()), "Titre: L’été\n");
     // Par hasard de l'UTF-8 valide : « É» », « Å“ » (œ), « Å’ » (Œ), et « â », espace insécable, « » » (du braille)
     for text in [&b"\xabLIBERT\xc9\xbb"[..], b"\x84\xc5\x93", b"S\xc5\x92N", b"\xab\xa0An-Nis\xe2\xa0\xbb"] {
         let page = [b"<title>\xc9t\xe9</title>", text].concat();
@@ -69,7 +75,7 @@ fn des_octets_faux_ne_gatent_pas_une_page_utf8() {
     let page = b"<meta charset=utf-8><meta name=description content='coup\xc3'><title>L\xe2\x80\x99an</title>";
     assert_eq!(title_of_file("exo29_coupe.html", page), "Titre: L’an\n");
     // Commentaires des lecteurs en latin-1
-    for title in ["ÉTAT", "Bob’s Diner – Menu", "Cœur", "Promo 🎉"] {
+    for title in ["ÉTAT", "Bob’s Diner – Menu", "Cœur", "Promo 🎉", "Новости"] {
         let page = [format!("<title>{title}</title>").as_bytes(), b"\xe9 \xe9 \xe9"].concat();
         assert_eq!(title_of_file("exo29_mixte.html", &page), format!("Titre: {title}\n"));
     }
@@ -86,12 +92,21 @@ fn suit_le_jeu_de_caracteres_annonce() {
     // Le script est en UTF-8, pas la page
     let page = b"<script charset=utf-8></script><meta http-equiv=Content-Type content='text/html; Charset=\"KOI8-R\"'><title>\xf0\xd2\xc9\xd7\xc5\xd4</title>";
     assert_eq!(title_of_file("exo29_koi8.html", page), "Titre: Привет\n");
-    // L'ISO-2022-JP n'a que des octets ASCII
-    let page = b"<meta charset=iso-2022-jp><title>\x1b$BF|K\\8l\x1b(B</title>";
-    assert_eq!(title_of_file("exo29_iso2022.html", page), "Titre: 日本語\n");
-    // Page en EUC-JP, commentaire en UTF-8 plus long qu'elle
-    let page = [b"<meta charset=euc-jp><title>\xc6\xfc\xcb\xdc\xa1\xfa</title>", "ありがとうございました".as_bytes()].concat();
-    assert_eq!(title_of_file("exo29_eucjp.html", &page), "Titre: 日本★\n");
+    // Même avec un commentaire en UTF-8 plus long que la page ; l'ISO-2022-JP n'a que des octets ASCII
+    for (charset, title) in [("iso-2022-jp", &b"\x1b$BF|K\\8l\x1b(B"[..]), ("euc-jp", b"\xc6\xfc\xcb\xdc\xb8\xec")] {
+        for comment in ["", "ありがとうございました"] {
+            let head = format!("<meta charset={charset}><title>");
+            let page = [head.as_bytes(), title, b"</title>", comment.as_bytes()].concat();
+            assert_eq!(title_of_file("exo29_japonais.html", &page), "Titre: 日本語\n", "{charset} {comment}");
+        }
+    }
+    // Annoncé par l'en-tête
+    for (head, page) in [
+        ("200 OK\r\nContent-Type: text/html; charset=iso-2022-jp", &b"<title>\x1b$BF|K\\8l\x1b(B</title>\xe3\x81\x82"[..]),
+        ("200 OK\r\nContent-Type: text/html; charset=euc-jp", b"<title>\xc6\xfc\xcb\xdc\xb8\xec</title>\xe3\x81\x82"),
+    ] {
+        assert_eq!(title_of_url(head, page), "Titre: 日本語\n", "{head}");
+    }
 }
 
 #[test]
@@ -99,11 +114,17 @@ fn reconnait_une_page_utf8_mal_annoncee() {
     for (head, title) in [
         ("<script charset=iso-8859-1></script><meta charset=utf-8>", "été"),
         ("<meta charset=iso-8859-1>", "été"),
+        // Couleurs d'un terminal, dont l'octet ESC sert aussi à l'ISO-2022-JP
+        ("<meta charset=iso-8859-1><!--\x1b[0m-->", "été"),
+        ("<meta charset=iso-2022-jp>", "été"),
         ("<meta charset=utf-16>", "ete"),
     ] {
         let page = format!("{head}<title>{title}</title>");
         assert_eq!(title_of_file("exo29_utf8.html", page.as_bytes()), format!("Titre: {title}\n"), "{head}");
     }
+    // En-tête resté en Big5, où la page a des fautes
+    let page = "<title>台北咖啡館</title>".as_bytes();
+    assert_eq!(title_of_url("200 OK\r\nContent-Type: text/html; charset=Big5", page), "Titre: 台北咖啡館\n");
 }
 
 #[test]
