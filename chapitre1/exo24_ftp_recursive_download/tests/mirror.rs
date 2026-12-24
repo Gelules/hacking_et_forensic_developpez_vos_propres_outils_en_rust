@@ -198,7 +198,8 @@ fn folder_argument_in_latin1_is_copied() {
 #[test]
 fn every_listing_format_is_copied() {
     // Sans groupe, date ISO, groupe avec un espace, jour avant le mois, puis DOS : un nom coupé donnerait « c.txt ».
-    // Puis ls en italien (« 10.18 »), allemand (deux espaces après l'année) et tchèque (espace insécable avant le mois).
+    // Puis ls en italien (« 10.18 »), allemand (deux espaces après l'année, ici égale à la taille)
+    // et tchèque (espace insécable avant le mois).
     const TREE: Tree = &[
         (
             "/pub/",
@@ -210,7 +211,7 @@ fn every_listing_format_is_copied() {
              03-20-03  10:18AM                    5 5 c.txt\r\n\
              20-03-2003  22:18       <DIR>          6 c.txt\r\n\
              -rw-r--r-- 1 ftp ftp 5 20 mar 10.18 7 2024 c.txt\r\n\
-             -rw-r--r-- 1 ftp ftp 5 20. M\u{e4}r 2003  8 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp  2003 20. M\u{e4}r 2003  8 c.txt\r\n\
              -rw-r--r-- 1 ftp ftp 1234 20.\u{c2}\u{a0}b\u{c5}\u{99}e 10.18 9 c.txt\r\n",
         ),
         ("/pub/6 c.txt/", "insgesamt 8\r\n-rw-r--r-- 1 ftp ftp 5 Mar 20 2003 six\r\n"),
@@ -338,12 +339,13 @@ fn dotted_word_of_a_name_is_not_a_time() {
         (
             "/pub/",
             "-rw-r--r-- 1 ftp ftp 5 2003-03-20  facture 20.03 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 2003-03-20  congés 12.03 - 15.03 c.txt\r\n\
              -rw-r--r-- 1 ftp ftp 5 03-20 10:18 fin.txt\r\n",
         ),
         ("/pub/fin.txt", "copie"),
     ];
     let (error, files) = failure(&workdir("point-dans-le-nom"), TREE);
-    assert!(error.contains("facture 20.03 c.txt"), "{error}");
+    assert!(error.contains("facture 20.03 c.txt") && error.contains("12.03 - 15.03 c.txt"), "{error}");
     assert_eq!(files, ["ftp_download/fin.txt : copie"]);
 }
 

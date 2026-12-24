@@ -69,13 +69,16 @@ fn parse(line: &str) -> Option<(char, &str)> {
     let (_, (word, name)) = columns.enumerate().find(|(i, (word, _))| {
         // « 10.18 » n'est une heure que juste après le jour ou le mois : « facture 20.03 c.txt » est un nom.
         // En tchèque, une espace insécable colle le mois au jour : « 20. bře 10.18 ».
-        let day = |w: &&str| matches!(w.split('.').next().map(str::parse), Some(Ok(1..=31)));
+        let day = |w: &&str| {
+            let day = w.split(['\u{c2}', '\u{a0}']).next().unwrap_or(w);
+            matches!(day.trim_end_matches('.').parse(), Ok(1..=31))
+        };
         let dated = word.contains(':') || before.iter().any(day);
         before = [before[1], word];
         *i > 4 && dated && is_time(word) || *i > 5 && matches!(word.parse(), Ok(1600..=2199))
     })?;
     // En allemand, ls aligne l'année par une espace après elle, pas avant : « 20. Mär 2003  nom ».
-    let aligned_after = !is_time(word) && !line.contains(&format!("  {word} "));
+    let aligned_after = !is_time(word) && !line[..line.len() - name.len()].ends_with(&format!("  {word} "));
     Some((line.chars().next()?, name.strip_prefix(' ').filter(|_| aligned_after).unwrap_or(name)))
 }
 
