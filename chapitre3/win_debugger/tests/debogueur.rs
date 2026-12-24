@@ -145,6 +145,19 @@ fn cible() {
             });
             println!("cible : fin");
         }
+        // Comme un programme figé dans une DllMain, ne donne pas l'INT3 de l'attachement : DbgBreakPoint devient RET
+        "sans INT3" => {
+            unsafe {
+                let ntdll = LoadLibraryA(s!("ntdll.dll")).unwrap();
+                let int3 = GetProcAddress(ntdll, s!("DbgBreakPoint")).unwrap() as *mut u8;
+                let ecriture = PAGE_EXECUTE_READWRITE;
+                VirtualProtect(int3.cast(), 1, ecriture, &mut PAGE_PROTECTION_FLAGS(0)).unwrap();
+                int3.write(0xC3);
+            }
+            affiche_les_adresses();
+            std::io::stdin().read_line(&mut String::new()).unwrap();
+            println!("cible : fin");
+        }
         "abandonnée" => {
             let printf = affiche_les_adresses();
             std::io::stdin().read_line(&mut String::new()).unwrap();
@@ -335,7 +348,7 @@ impl Cible {
     }
 
     fn finit(mut self) {
-        // « abandonnée » et « fileuse » n'attendent que cela
+        // « abandonnée », « fileuse » et « sans INT3 » n'attendent que cela
         drop(self.processus.stdin.take());
         self.affiche("cible : fin");
         assert!(self.processus.wait().unwrap().success());
@@ -597,6 +610,17 @@ fn s_attache_a_une_cible_qui_cree_des_threads() {
         assert_eq!(code, 0, "{sortie}{erreurs}");
         assert!(sortie.contains("RIP: 0x"), "{sortie}{erreurs}");
     }
+    cible.finit();
+}
+
+#[test]
+fn se_detache_d_une_cible_dont_l_int3_ne_vient_pas() {
+    let cible = Cible::lance("sans INT3");
+    let mut debogueur = cible.attache("");
+    entree(&cible, &mut debogueur);
+    let (sortie, erreurs, code) = termine(debogueur);
+    assert_eq!(code, 0, "{sortie}{erreurs}");
+    assert!(sortie.contains("RIP: 0x"), "{sortie}{erreurs}");
     cible.finit();
 }
 

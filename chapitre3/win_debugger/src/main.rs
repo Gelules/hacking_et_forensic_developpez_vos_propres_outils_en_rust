@@ -62,7 +62,7 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-    /// Une sortie fermée (`| more` quitté) détache la cible : une panique y laisserait les points d'arrêt.
+    /// Une sortie fermée (`| more` quitté) fait partir le débogueur : une panique laisserait les points d'arrêt posés.
     macro_rules! println {
         ($($arg:tt)*) => {
             if let Err(e) = writeln!(stdout(), $($arg)*) {
@@ -292,14 +292,19 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
         unsafe fn debug_loop(&mut self, created: bool) -> Result<bool> {
             let mut event: DEBUG_EVENT = mem::zeroed();
             let mut processes = 0;
-            let mut timeout = INFINITE;
-            let mut printed = created;
+            // Un thread bloqué dans une DllMain retient l'INT3 de l'attachement : ne l'attendre qu'une seconde
+            let mut timeout = if created { INFINITE } else { 1000 };
             println!("Entering debug loop for PID {}...", self.pid);
 
             loop {
                 match WaitForDebugEvent(&mut event, timeout) {
                     // Détachement : plus aucun point d'arrêt posé ni aucun événement en attente
                     Err(_) if timeout == 0 => return Ok(true),
+                    Err(_) if timeout == 1000 => {
+                        timeout = INFINITE;
+                        self.present();
+                        continue;
+                    }
                     result => result?,
                 }
                 println!(
@@ -315,14 +320,9 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                 match event.dwDebugEventCode {
                     EXCEPTION_DEBUG_EVENT => {
                         // L'INT3 de l'attachement suit l'annonce de tous les threads
-                        if !mem::replace(&mut printed, true) {
-                            print_threads(self.pid, self.threads.iter().copied());
-                            println!("Entrée ou Ctrl+C pour se détacher");
-                            std::thread::spawn(|| {
-                                if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
-                                    let _ = detach(CTRL_C_EVENT);
-                                }
-                            });
+                        if timeout == 1000 {
+                            timeout = INFINITE;
+                            self.present();
                         }
                         let record = &event.u.Exception.ExceptionRecord;
                         if !self.exception(ours, event.dwThreadId, record)? {
@@ -380,6 +380,17 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                     return Ok(false);
                 }
             }
+        }
+
+        /// Affiche les registres des threads annoncés, puis attend la touche Entrée.
+        unsafe fn present(&self) {
+            print_threads(self.pid, self.threads.iter().copied());
+            println!("Entrée ou Ctrl+C pour se détacher");
+            std::thread::spawn(|| {
+                if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
+                    let _ = detach(CTRL_C_EVENT);
+                }
+            });
         }
 
         /// Rend false si l'exception n'est pas due au débogueur.
