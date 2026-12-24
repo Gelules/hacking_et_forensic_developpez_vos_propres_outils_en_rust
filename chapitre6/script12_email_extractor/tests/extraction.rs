@@ -18,11 +18,11 @@ fn extrait(nom: &[u8], contenu: &[u8], absent: Option<&str>) -> (Vec<String>, St
 #[test]
 fn adresses_rendues_entieres() {
     let texte = "contact@mairie.paris, info@musee.museum, bob@exemple.photography, ...point@ex.fr et tiret-a.b@sous.domaine.gouv.fr.
-root@localhost a@b.fr hélène.dupont@univ.fr, seb@x.com seb@x.com, rien : @ex.fr jean@ .";
+root@localhost a@b.fr hélène.dupont@univ.fr, seb@x.com seb@x.com+jean+liste@ex.fr, rien : @ex.fr jean@ .";
     let (adresses, ..) = extrait(b"entieres.txt", texte.as_bytes(), None);
     assert_eq!(adresses, [
         "a@b.fr", "bob@exemple.photography", "contact@mairie.paris", "hélène.dupont@univ.fr", "info@musee.museum",
-        "point@ex.fr", "root@localhost", "seb@x.com", "tiret-a.b@sous.domaine.gouv.fr",
+        "jean+liste@ex.fr", "point@ex.fr", "root@localhost", "seb@x.com", "tiret-a.b@sous.domaine.gouv.fr",
     ]);
 }
 

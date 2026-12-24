@@ -8,8 +8,8 @@ fn main() {
         eprintln!("Usage: script12_email_extractor <fichier1> [fichier2] ...");
         std::process::exit(1);
     }
-    // L'expression du livre, qui exige en plus deux caractères avant l'arobase et raterait a@b.fr.
-    let re = Regex::new(r"[\w\-][\w\-\.]*@[\w\-][\w\-\.]+[a-zA-Z]{1,4}").unwrap();
+    // L'expression du livre, qui raterait a@b.fr et couperait jean+liste@ex.fr au « + ».
+    let re = Regex::new(r"[\w\-][\w\-\.+]*@[\w\-][\w\-\.]+[a-zA-Z]{1,4}").unwrap();
     let mut found = BTreeSet::new();
     let mut incomplet = false;
     for file in &files {
