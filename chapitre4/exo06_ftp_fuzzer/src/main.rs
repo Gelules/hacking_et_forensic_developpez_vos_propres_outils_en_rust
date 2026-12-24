@@ -51,7 +51,7 @@ fn requete<'a>(commande: &'a str, argument: Primitive<'a>) -> Requete<'a> {
 fn main() {
     let args: Vec<String> = env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let Some(hote) = args.first() else {
-        eprintln!("Usage: exo06_ftp_fuzzer <hôte[:port]> [utilisateur] [mot_de_passe] [premier_cas] [commande...]");
+        eprintln!("Usage: exo06_ftp_fuzzer <hôte[:port]> [user] [pass] [premier_cas] [commande]...");
         eprintln!("Par défaut : port 21, ftp, ftp, 1 et STOR");
         process::exit(1);
     };

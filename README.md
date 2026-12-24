@@ -4,7 +4,7 @@ Portage en Rust des outils Python du livre **« Hacking et Forensic - Développe
 
 ## Structure
 
-Chaque outil est un binaire Rust, dans un répertoire du même nom. Les tableaux donnent ses arguments, entre crochets quand ils sont facultatifs, et ce qu'il fait. Quelques outils réutilisent le code d'un autre : `exo17` celui d'`exo16`, `exo30`, `exo31` et `exo31b` celui d'`exo29`, `exo39` et `script13` celui d'`exo38`. Certains scripts du livre [ne sont pas portés](#scripts-non-portés).
+Chaque outil est un binaire Rust, dans un répertoire du même nom. Les tableaux donnent ses arguments, entre crochets quand ils sont facultatifs, et ce qu'il fait. Quelques outils réutilisent le code d'un autre : `exo17` celui d'`exo16`, `exo30`, `exo31` et `exo31b` celui d'`exo29`, `exo39` et `script13` celui d'`exo38`, `exo06_ftp_fuzzer` celui d'`exo05_http_fuzzer`. Certains scripts du livre [ne sont pas portés](#scripts-non-portés).
 
 ### Chapitre 1 - Le réseau
 
@@ -114,8 +114,8 @@ Les outils SMTP parlent en clair et exigent un serveur qui accepte EHLO et répo
 | `exo01_icmp_send <hôte>` | Envoie un echo request ICMP en IPv4, sans attendre la réponse |
 | `exo02_covert_channel <interface> <ip source>` | Affiche le message qu'une machine cache dans l'identifiant IP de ses paquets ICMP, jusqu'au paquet de TTL supérieur à 230 |
 | `exo03_ip_spoof <interface> <ip usurpée> <ip cible> <port> <mac>` | Envoie un paquet TCP SYN avec une adresse source usurpée. `mac` est celle de la cible, ou celle du routeur si la cible est sur un autre réseau |
-| `exo04_rogue_ap_detect <interface> [timeout_sec]` | Envoie un DHCP Discover en broadcast et affiche chaque serveur DHCP qui répond (MAC + IP). Plus d'un serveur signale un point d'accès indésirable |
-| `exo05_ipv6_neighbor_spoof <iface> <dst_mac> <src_ipv6> <dst_ipv6> <fake_mac> [intervalle_sec]` | Envoie un Neighbor Advertisement IPv6 avec une fausse MAC, en boucle |
+| `exo04_rogue_ap_detect <interface> [délai_s]` | Demande une adresse en DHCP et affiche l'adresse MAC et IP de chaque serveur qui répond dans le délai (10 s par défaut). Un serveur inconnu trahit un routeur ou un point d'accès indésirable ; un point d'accès qui ne distribue pas d'adresses n'est pas détecté |
+| `exo05_ipv6_neighbor_spoof <interface> <mac_cible> <ipv6_usurpée> <ipv6_cible> <mac_annoncée> [intervalle_s]` | Annonce à une machine, toutes les 5 s par défaut, une fausse adresse MAC pour une adresse IPv6, par exemple celle du routeur (Neighbor Advertisement) |
 
 > Nécessite les privilèges root/CAP_NET_RAW. Utilise la crate `pnet` (équivalent de Scapy). Sous Windows, `pnet` demande Npcap et son SDK (`Packet.lib`) pour compiler.
 
@@ -147,8 +147,8 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `exo02_ftp_command_test <hôte[:port]> <user> <pass>` | Fait de même et envoie la commande PWD |
 | `exo03_ftp_fuzzer <hôte[:port]> [user] [pass]` | Envoie MKD, CWD et STOR suivis de 10 à 2000 « A », par pas de 10, et annonce la dernière charge envoyée avant chaque plantage ; compte ftp/ftp par défaut |
 | `exo04_file_fuzzer -e <exécutable> -x <extension> [itérations]` | Altère un fichier pris au hasard dans `examples`, l'ouvre avec l'application, l'arrête au bout de 4 s et enregistre chaque plantage dans `crashes` (Windows uniquement, testé sous Wine) |
-| `exo05_http_fuzzer <hôte:port>` | Fuzzing HTTP en cinq blocs (verbes, en-têtes, POST, cookies, flood de cookies) inspirés du corrigé Sulley du livre |
-| `exo06_ftp_fuzzer <hôte:port> <user> <pass> [commandes...]` | Se connecte à un serveur FTP, s'identifie, puis fuzze STOR (par défaut) ou d'autres commandes avec des longueurs croissantes |
+| `exo05_http_fuzzer <hôte[:port]> [premier_cas]` | Envoie à un serveur HTTP (port 80 par défaut) les 58 596 cas que Sulley tire des cinq définitions du livre : verbes, verbes simples, POST, en-têtes et cookies. Affiche une ligne par cas et, si le serveur tombe, le cas en cause et celui où reprendre |
+| `exo06_ftp_fuzzer <hôte[:port]> [user] [pass] [premier_cas] [commande]...` | Fait de même en FTP avec les 1217 cas du livre, sur USER, PASS puis STOR, ou d'autres commandes comme MKD et CWD ; port 21 et compte ftp/ftp par défaut |
 
 ### Chapitre 5 - Traitement d'images (PIL)
 
@@ -182,7 +182,7 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | `script09_mp3_metadata <fichier.mp3>` | Affiche l'artiste, l'album, le titre et l'année d'un MP3 (ID3v2, sinon ID3v1) |
 | `script10_exif_reader <image>` | Affiche les champs EXIF d'une image JPEG, TIFF, PNG ou WebP |
 | `script11_pdf_metadata [dossier]` | Cherche, parmi les fichiers dont le nom contient `.pdf` en minuscules, ceux de plus de 5 pages dont l'auteur contient « ENI », et signale ceux qu'il n'a pas pu lire |
-| `script20_photo_dates <dossier>` | Parcourt une arborescence et affiche la date de numérisation (EXIF) de chaque JPEG |
+| `script20_photo_dates <dossier>` | Parcourt une arborescence et affiche la date de numérisation (EXIF) de chaque JPEG ou, à défaut, une autre de ses dates, avec le nom du champ. Signale les fichiers qu'il n'a pas pu lire |
 
 #### Recherche et extraction
 | Outil et arguments | Description |
@@ -198,9 +198,9 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 | Outil et arguments | Description |
 |---|---|
 | `exo01_shift_decrypt [texte]` | Décrypte un texte chiffré par décalage de deux lettres (par défaut, le texte de l'exercice du livre) |
-| `exo02_ocr_rare_letters <fichier>` | Affiche les caractères qui n'apparaissent qu'une seule fois dans un fichier texte (exercice `ocr.txt` de l'éditeur) |
-| `exo03_zip_chase <archive.zip> [index_depart]` | Suit les indices numériques d'un fichier à l'autre dans un zip et affiche les commentaires concaténés (exercice `channel.zip`) |
-| `exo04_geoip_sniffer <interface> <GeoLite2-Country.mmdb>` | Capture les paquets IP et affiche le code pays source et destination. Nécessite root et une base [GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) |
+| `exo02_ocr_rare_letters <fichier>` | Affiche les caractères qui n'apparaissent qu'une seule fois dans un fichier texte (ceux de `ocr.txt`, le fichier de l'exercice fourni avec l'outil, forment un mot) |
+| `exo03_zip_chase <archive.zip> [index_depart]` | Suit les numéros d'un fichier à l'autre dans un zip et met bout à bout les commentaires des fichiers rencontrés (ceux de `channel.zip`, l'archive de l'exercice fournie avec l'outil, dessinent un mot) |
+| `exo04_geoip_sniffer <interface> <GeoLite2-Country.mmdb>` | Affiche le code du pays source et du pays cible de chaque paquet IPv4 qui passe sur une interface, `??` pour une adresse absente de la base. Nécessite root et une base [GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/), gratuite sur inscription |
 
 #### Stéganographie
 | Outil et arguments | Description |
@@ -211,9 +211,9 @@ mem <adresse> <taille>          mémoire, à la page de 4 Kio près
 ## Scripts non portés
 
 - **Chapitre 1** : mode d'envoi en masse (« mail bombing ») du TP mailer, `mail.sh`, extraits FTP (delete, rmd, mkd, rename), expressions régulières, BeautifulSoup (cellules de tableau), corps HTML (`chap1_exo29b.py`), XML, RSS et `fetchmany()`
-- **Chapitre 2** : sessions interactives Scapy (construction de paquets, captures, traceroute, scans SYN, ACK, Xmas et IP, empoisonnement ARP, ping TCP d'un réseau, paquets malformés, IPv6), émetteur du canal caché
-- **Chapitre 3** : scripts d'exemple du débogueur (`printf_random.py`, `buffer_overflow.py`, `boucle_printf.py`), snapshots, traqueur de fonctions dangereuses, hook SSL, serveur d'essai de l'exercice IP spoofing
-- **Chapitre 4** : fonction `fuzz()` de Scapy, primitives Sulley, envoi de courriel du fuzzer de fichiers
+- **Chapitre 2** : sessions interactives Scapy (construction de paquets, captures, traceroute, scans SYN, ACK, Xmas et IP, empoisonnement ARP, ping TCP d'un réseau, paquets malformés, IPv6), émetteur du canal caché, serveur d'essai de l'exercice IP spoofing
+- **Chapitre 3** : scripts d'exemple du débogueur (`printf_random.py`, `buffer_overflow.py`, `boucle_printf.py`, violations d'accès), snapshots, traqueur de fonctions dangereuses, hook SSL
+- **Chapitre 4** : fonction `fuzz()` de Scapy, reste de Sulley (entiers, données binaires et aléatoires, encodages, dépendances, sommes de contrôle, surveillance du réseau et du processus), envoi de courriel du fuzzer de fichiers
 - **Chapitre 5** : extraits PIL (découpe, rotation, filtres...), capture par webcam, lecture automatique de captcha
 - **Chapitre 6** : modification des étiquettes ID3, liste des trames ID3, macros VBA, lecture de documents Word, `oxygen.png`, module Volatility
 
@@ -249,4 +249,4 @@ PG_DSN="host=127.0.0.1 user=postgres" cargo test -p exo47_postgres_transaction -
 
 ## Licence
 
-Ce projet est sous licence [GPL-3.0](LICENSE.md).
+Ce projet est sous licence [GPL-3.0](LICENSE.md), sauf `ocr.txt` et `channel.zip`, tirés des fichiers complémentaires que les Éditions ENI distribuent avec le livre.
