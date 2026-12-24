@@ -350,8 +350,9 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
                     _ => {}
                 }
 
-                if DETACH.load(Ordering::Relaxed) {
-                    // À chaque événement : le premier INT3, qui pose les points demandés, peut arriver après DETACH
+                if DETACH.load(Ordering::Relaxed) && timeout != 0 {
+                    // Le premier INT3, qui pose les points demandés, peut encore arriver
+                    self.requested.clear();
                     self.clear()?;
                     timeout = 0;
                 }
