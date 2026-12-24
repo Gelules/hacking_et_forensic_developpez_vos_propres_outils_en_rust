@@ -409,6 +409,21 @@ fn un_lancement_ou_un_attachement_impossible_est_une_erreur() {
     }
 }
 
+/// Comme un disque plein : la suite de la session est perdue, sans que personne ait demandé le départ.
+#[test]
+fn une_sortie_impossible_a_ecrire_est_une_erreur() {
+    let exe = current_exe().unwrap();
+    let commande = format!("\"{}\" {}", exe.display(), ROLE.join(" "));
+    let resultat = Command::new(env!("CARGO_BIN_EXE_win_debugger"))
+        .args(["create", &commande])
+        .stdout(std::fs::File::open(&exe).unwrap())
+        .output()
+        .unwrap();
+    let erreurs = String::from_utf8_lossy(&resultat.stderr);
+    assert!(erreurs.contains("Session interrompue"), "{resultat:?}");
+    assert_eq!(resultat.status.code(), Some(1), "{resultat:?}");
+}
+
 #[test]
 fn lance_un_programme_au_chemin_accentue() {
     let copie = std::env::temp_dir().join(format!("débogué_{}.exe", std::process::id()));

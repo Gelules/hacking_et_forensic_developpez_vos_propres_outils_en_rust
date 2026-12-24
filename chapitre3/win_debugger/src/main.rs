@@ -26,6 +26,10 @@ fn main() {
             eprintln!("{e}");
             std::process::exit(1);
         }
+        if let Some(e) = win::LOST.get() {
+            eprintln!("Session interrompue : {e}");
+            std::process::exit(1);
+        }
     }
 }
 
@@ -37,6 +41,7 @@ mod win {
     use std::mem;
     use std::ptr::null_mut;
     use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+    use std::sync::OnceLock;
     use windows::core::{Owned, HSTRING, PCSTR, PWSTR};
     use windows::Win32::Foundation::*;
     use windows::Win32::System::Console::*;
@@ -60,11 +65,18 @@ Points d'arrêt, chacun retiré dès qu'il est atteint :
     /// Une sortie fermée (`| more` quitté) détache la cible : une panique y laisserait les points d'arrêt.
     macro_rules! println {
         ($($arg:tt)*) => {
-            if writeln!(stdout(), $($arg)*).is_err() {
+            if let Err(e) = writeln!(stdout(), $($arg)*) {
                 DETACH.store(true, Ordering::Relaxed);
+                // Tuyau fermé : 109 ou 232 sous Windows, 233 sous wine
+                if !matches!(e.raw_os_error(), Some(109 | 232 | 233)) {
+                    let _ = LOST.set(e);
+                }
             }
         };
     }
+
+    /// Erreur d'écriture, disque plein par exemple : la suite de la session est perdue.
+    pub static LOST: OnceLock<std::io::Error> = OnceLock::new();
 
     /// Retirer les points d'arrêt et partir, une fois l'événement en cours traité.
     static DETACH: AtomicBool = AtomicBool::new(false);
