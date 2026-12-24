@@ -73,10 +73,14 @@ async fn explorer(
         if machines.is_empty() {
             echecs.push("aucun serveur de noms".into());
         }
-        let (trouves, manques) = demander(resolveur, &machines, &nom, types, port).await;
+        let (trouves, mut manques) = demander(resolveur, &machines, &nom, types, port).await;
         // Un échec en route ne compte pas si des enregistrements sont trouvés.
         if !trouves.is_empty() {
             echecs.clear();
+            // Une machine dont l'adresse est trouvée n'est pas un alias : l'échec de CNAME ne cache rien.
+            if types == [CNAME, A] {
+                manques.clear();
+            }
         }
         echecs.extend(manques);
         for (i, enregistrement) in trouves.iter().enumerate() {
@@ -211,6 +215,7 @@ mod tests {
             ],
             &[
                 ("panne.exemple.test.", RecordType::CNAME),
+                ("ns1.exemple.test.", RecordType::CNAME),
                 ("mx.hors.test.", RecordType::A),
             ],
         );
