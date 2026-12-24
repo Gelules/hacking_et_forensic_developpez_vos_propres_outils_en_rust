@@ -340,12 +340,14 @@ fn dotted_word_of_a_name_is_not_a_time() {
             "/pub/",
             "-rw-r--r-- 1 ftp ftp 5 2003-03-20  facture 20.03 c.txt\r\n\
              -rw-r--r-- 1 ftp ftp 5 2003-03-20  congés 12.03 - 15.03 c.txt\r\n\
+             -rw-r--r-- 1 ftp ftp 5 2003-03-20  salle 21\u{c2}\u{b0} 12.03 d.txt\r\n\
              -rw-r--r-- 1 ftp ftp 5 03-20 10:18 fin.txt\r\n",
         ),
         ("/pub/fin.txt", "copie"),
     ];
     let (error, files) = failure(&workdir("point-dans-le-nom"), TREE);
     assert!(error.contains("facture 20.03 c.txt") && error.contains("12.03 - 15.03 c.txt"), "{error}");
+    assert!(error.contains("salle 21° 12.03 d.txt"), "{error}");
     assert_eq!(files, ["ftp_download/fin.txt : copie"]);
 }
 

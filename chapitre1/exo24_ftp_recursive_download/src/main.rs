@@ -70,8 +70,8 @@ fn parse(line: &str) -> Option<(char, &str)> {
         // « 10.18 » n'est une heure que juste après le jour ou le mois : « facture 20.03 c.txt » est un nom.
         // En tchèque, une espace insécable colle le mois au jour : « 20. bře 10.18 ».
         let day = |w: &&str| {
-            let day = w.split(['\u{c2}', '\u{a0}']).next().unwrap_or(w);
-            matches!(day.trim_end_matches('.').parse(), Ok(1..=31))
+            let (day, month) = w.split_once('.').unwrap_or((w, ""));
+            matches!(day.parse(), Ok(1..=31)) && (month.is_empty() || month.starts_with(['\u{c2}', '\u{a0}']))
         };
         let dated = word.contains(':') || before.iter().any(day);
         before = [before[1], word];
