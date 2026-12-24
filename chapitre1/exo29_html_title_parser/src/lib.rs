@@ -14,11 +14,12 @@ fn charset(text: &[u8]) -> Option<&'static Encoding> {
 pub fn read_page(source: &OsStr) -> Result<String, Box<dyn Error>> {
     let mut header = None;
     let data = if let Some(url) = source.to_str().filter(|source| source.contains("://")) {
-        // Par défaut, reqwest::blocking abandonne après 30 s
-        let client = reqwest::blocking::Client::builder().timeout(None).build()?;
-        let resp = client.get(url).send()?.error_for_status()?;
+        let mut resp = reqwest::blocking::get(url)?.error_for_status()?;
         header = resp.headers().get("content-type").and_then(|value| charset(value.as_bytes()));
-        resp.bytes()?.into()
+        // copy_to() attend chaque bloc 30 s au plus ; bytes() n'accorderait que 30 s à la page entière
+        let mut data = Vec::new();
+        resp.copy_to(&mut data)?;
+        data
     } else {
         std::fs::read(source)?
     };

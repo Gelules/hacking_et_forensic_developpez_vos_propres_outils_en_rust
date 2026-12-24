@@ -25,8 +25,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("Usage: {} <url>", args[0]);
         std::process::exit(1);
     };
-    // Par défaut, reqwest::blocking abandonne après 30 s
-    let client = Client::builder().timeout(None).build()?;
+    let client = Client::new();
     let mut resp = client.get(url).send()?;
     while let Some(challenge) = basic_challenge(&resp) {
         eprintln!("un login est requis sur {} ({challenge})", resp.url());
@@ -47,6 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(stdout)?;
     }
     writeln!(stdout)?;
+    // copy_to() attend chaque bloc 30 s au plus, sans limite pour la page entière
     resp.copy_to(&mut stdout)?;
     writeln!(stdout)?;
     Ok(())

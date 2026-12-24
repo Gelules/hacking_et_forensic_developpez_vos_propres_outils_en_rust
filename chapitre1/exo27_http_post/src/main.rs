@@ -6,9 +6,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("Usage: {} <requête>", args[0]);
         std::process::exit(1);
     };
-    // Par défaut, reqwest::blocking abandonne après 30 s
-    let client = reqwest::blocking::Client::builder().timeout(None).build()?;
+    let client = reqwest::blocking::Client::new();
     let resp = client.post("http://fr.search.yahoo.com/search").form(&[("p", query)]).send()?;
-    std::fs::write("resultat.html", resp.error_for_status()?.bytes()?)?;
+    // copy_to() attend chaque bloc 30 s au plus ; bytes() n'accorderait que 30 s à la page entière
+    let mut page = Vec::new();
+    resp.error_for_status()?.copy_to(&mut page)?;
+    std::fs::write("resultat.html", page)?;
     Ok(())
 }

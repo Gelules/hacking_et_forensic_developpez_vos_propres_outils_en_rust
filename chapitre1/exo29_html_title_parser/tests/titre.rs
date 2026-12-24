@@ -3,6 +3,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::Duration;
 
 const LATIN1: &[u8] = b"<html><head><meta charset=\"iso-8859-1\"><title>L\x92\xe9t\xe9</title></head></html>";
 
@@ -108,4 +109,20 @@ fn signale_un_fichier_absent_et_une_erreur_http() {
         assert!(out.stdout.is_empty());
         assert!(!out.stderr.is_empty());
     }
+}
+
+#[test]
+#[ignore = "dure 30 s"]
+fn signale_un_serveur_muet() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let mut client = listener.accept().unwrap().0;
+        client.set_read_timeout(Some(Duration::from_secs(40))).unwrap();
+        // Lit la requête, puis attend que l'outil raccroche
+        std::io::copy(&mut client, &mut std::io::sink())
+    });
+    let out = run(url);
+    server.join().unwrap().expect("l'outil attend encore après 40 s");
+    assert_eq!(out.status.code(), Some(1));
 }
