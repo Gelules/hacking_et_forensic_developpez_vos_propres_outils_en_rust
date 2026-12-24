@@ -2,6 +2,7 @@ use native_tls::{Certificate, TlsConnector};
 use std::error::Error;
 use std::io::{self, Write};
 use std::net::TcpStream;
+use std::time::Duration;
 use x509_parser::objects::{oid2abbrev, oid_registry};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -26,6 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         _ => (host, 443),
     };
     let stream = TcpStream::connect((name, port))?;
+    stream.set_read_timeout(Some(Duration::from_secs(60)))?;
     let mut tls = connector.build()?.connect(name, stream).map_err(|e| format!("Connexion TLS refusée: {e}"))?;
     let mut stdout = io::stdout();
     writeln!(stdout, "Certificat vérifié pour {name}")?;
